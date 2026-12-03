@@ -1,5 +1,14 @@
 # 변경 기록
 
+## 0.3.1 — 2026-12-03
+
+- 0.3.1을 Firebase Hosting·Functions에 배포했습니다: <https://wrong-answer-mri-wbmaker2.web.app>
+- 교사 라벨 평가 화면에 **미확정만 보기**, **다음 미확정 이동**, 미확정 개수 표시를 추가했습니다.
+- 파일럿 분석에 **신뢰도 보정**(높음·보통·낮음), **교사 라벨별 AI 일치**, **오류 유형 혼동** 패널을 추가했습니다.
+- AI 평가 CLI 결과에 `byConfidence` 집계를 추가했습니다.
+- 평가 품질 패널은 AI 진단이 실제 적용된 스캔만 사용하고 표본 수를 함께 표시합니다.
+- 버전을 0.3.1로 올리고 README·업데이트 내역을 갱신했습니다.
+
 ## 0.3.0 — 2026-12-03
 
 - 0.3.0을 Firebase Hosting·Functions·Firestore·Storage에 배포하고 문제 62개 시드를 반영했습니다: <https://wrong-answer-mri-wbmaker2.web.app>

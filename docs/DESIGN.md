@@ -1699,6 +1699,7 @@ wrong-answer-mri/
 - 스캔 완료 시 실제 적용된 진단 출처를 `diagnosisSource: 'ai' | 'rules'`로 남긴다.
 - AI 호출 시도마다 `aiUsage`에 과목·학급·세션·성공/거절·지연·토큰을 기록한다.
 - `/teacher/pilot`은 과목별 AI-교사 일치율, 규칙 기준선, 폴백, 수정 빈도, 지연, 토큰, 예상 비용을 보여 준다. 실제 측정에서는 예시 스캔을 기본 제외한다.
+- 신뢰도 보정, 교사 라벨별 AI 일치, 오류 유형 혼동을 함께 보여 표본 수와 함께 해석하도록 한다.
 - 비용은 `OPENCODE_INPUT_COST_PER_MTOK`·`OPENCODE_OUTPUT_COST_PER_MTOK`(USD/100만 토큰)로 계산한다.
 - 교사 수정률은 AI 라벨이 실제로 다른 라벨로 바뀐 비율로 정의한다.
 

@@ -1,9 +1,13 @@
 import type {
   DiagnosticSession,
+  ErrorType,
   EvalScenario,
   PilotAgreementStats,
   PilotAnalytics,
+  PilotCalibrationBand,
   PilotCorrection,
+  PilotErrorTypePair,
+  PilotErrorTypeStat,
   PilotStatsBase,
   PilotSubjectStats,
   Problem,
@@ -227,6 +231,91 @@ function buildCorrections(
     .slice(0, 12);
 }
 
+function buildCalibration(sessions: DiagnosticSession[]): PilotCalibrationBand[] {
+  const bands: PilotCalibrationBand[] = [
+    { band: 'high', label: '높음 (0.8 이상)', comparedSessions: 0, exactMatches: 0, errorTypeMatches: 0, exactAgreement: null },
+    { band: 'medium', label: '보통 (0.6~0.79)', comparedSessions: 0, exactMatches: 0, errorTypeMatches: 0, exactAgreement: null },
+    { band: 'low', label: '낮음 (0.6 미만)', comparedSessions: 0, exactMatches: 0, errorTypeMatches: 0, exactAgreement: null },
+  ];
+  const byBand = new Map(bands.map((item) => [item.band, item]));
+  for (const session of sessions) {
+    if (!session.diagnosis || !session.teacherOverride) continue;
+    if (diagnosisSourceOf(session) !== 'ai') continue;
+    const confidence = session.diagnosis.confidence;
+    const band = confidence >= 0.8 ? 'high' : confidence >= 0.6 ? 'medium' : 'low';
+    const target = byBand.get(band);
+    if (!target) continue;
+    target.comparedSessions += 1;
+    if (session.diagnosis.errorType === session.teacherOverride.errorType) {
+      target.errorTypeMatches += 1;
+    }
+    if (
+      session.diagnosis.errorType === session.teacherOverride.errorType &&
+      session.diagnosis.conceptTag === session.teacherOverride.conceptTag
+    ) {
+      target.exactMatches += 1;
+    }
+  }
+  return bands.map((item) => ({
+    ...item,
+    exactAgreement: ratio(item.exactMatches, item.comparedSessions),
+  }));
+}
+
+function buildErrorTypeStats(sessions: DiagnosticSession[]): PilotErrorTypeStat[] {
+  const stats = new Map<ErrorType, PilotErrorTypeStat>();
+  for (const session of sessions) {
+    if (!session.teacherOverride) continue;
+    const errorType = session.teacherOverride.errorType;
+    const stat =
+      stats.get(errorType) ??
+      {
+        errorType,
+        total: 0,
+        aiCompared: 0,
+        aiExactMatches: 0,
+        aiErrorTypeMatches: 0,
+        aiExactAgreement: null,
+      };
+    stat.total += 1;
+    if (session.diagnosis && diagnosisSourceOf(session) === 'ai') {
+      stat.aiCompared += 1;
+      if (session.diagnosis.errorType === errorType) stat.aiErrorTypeMatches += 1;
+      if (
+        session.diagnosis.errorType === errorType &&
+        session.diagnosis.conceptTag === session.teacherOverride.conceptTag
+      ) {
+        stat.aiExactMatches += 1;
+      }
+    }
+    stats.set(errorType, stat);
+  }
+  return Array.from(stats.values())
+    .map((item) => ({ ...item, aiExactAgreement: ratio(item.aiExactMatches, item.aiCompared) }))
+    .sort((a, b) => b.total - a.total || a.errorType.localeCompare(b.errorType));
+}
+
+function buildErrorTypePairs(sessions: DiagnosticSession[]): PilotErrorTypePair[] {
+  const counts = new Map<string, PilotErrorTypePair>();
+  for (const session of sessions) {
+    if (!session.diagnosis || !session.teacherOverride) continue;
+    if (diagnosisSourceOf(session) !== 'ai') continue;
+    if (session.diagnosis.errorType === session.teacherOverride.errorType) continue;
+    const pair: PilotErrorTypePair = {
+      aiErrorType: session.diagnosis.errorType,
+      teacherErrorType: session.teacherOverride.errorType,
+      count: 0,
+    };
+    const key = `${pair.aiErrorType}|${pair.teacherErrorType}`;
+    const existing = counts.get(key);
+    if (existing) existing.count += 1;
+    else counts.set(key, { ...pair, count: 1 });
+  }
+  return Array.from(counts.values())
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 10);
+}
+
 function addUsageLatency(
   stats: PilotStatsBase,
   records: AiUsageRecord[],
@@ -294,6 +383,9 @@ export function buildPilotAnalytics(options: {
     summary,
     subjects,
     corrections: buildCorrections(sessions, subjectOf),
+    calibration: buildCalibration(sessions),
+    errorTypeStats: buildErrorTypeStats(sessions),
+    errorTypePairs: buildErrorTypePairs(sessions),
     eval: {
       total: evalScenarios.length,
       labeled: evalLabels.filter((label) =>

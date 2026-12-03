@@ -438,6 +438,30 @@ export interface PilotCorrection {
   count: number;
 }
 
+export interface PilotCalibrationBand {
+  band: 'high' | 'medium' | 'low';
+  label: string;
+  comparedSessions: number;
+  exactMatches: number;
+  errorTypeMatches: number;
+  exactAgreement: number | null;
+}
+
+export interface PilotErrorTypeStat {
+  errorType: ErrorType;
+  total: number;
+  aiCompared: number;
+  aiExactMatches: number;
+  aiErrorTypeMatches: number;
+  aiExactAgreement: number | null;
+}
+
+export interface PilotErrorTypePair {
+  aiErrorType: ErrorType;
+  teacherErrorType: ErrorType;
+  count: number;
+}
+
 export interface PilotAnalytics {
   generatedAt: string;
   aiMode: 'ai' | 'rules';
@@ -451,6 +475,9 @@ export interface PilotAnalytics {
   summary: PilotStatsBase;
   subjects: PilotSubjectStats[];
   corrections: PilotCorrection[];
+  calibration: PilotCalibrationBand[];
+  errorTypeStats: PilotErrorTypeStat[];
+  errorTypePairs: PilotErrorTypePair[];
   eval: { total: number; labeled: number };
   excludedSamples: number;
 }

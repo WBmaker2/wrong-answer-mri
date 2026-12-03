@@ -4,6 +4,9 @@ import type {
   ErrorType,
   EvalSubject,
   PilotAnalytics,
+  PilotCalibrationBand,
+  PilotErrorTypePair,
+  PilotErrorTypeStat,
   PilotSubjectStats,
   TeacherEvalItem,
   TeacherEvalResponse,
@@ -62,6 +65,95 @@ function StatTableRow({ stats }: { stats: PilotSubjectStats }) {
   );
 }
 
+function CalibrationPanel({ rows }: { rows: PilotCalibrationBand[] }) {
+  return (
+    <div className="pilot-quality__block">
+      <div className="pilot-quality__head">
+        <span className="mono-label">신뢰도 보정</span>
+        <Icon name="target" size={16} />
+      </div>
+      <p className="pilot-quality__hint">
+        AI가 말한 신뢰도가 실제 교사 라벨 일치와 맞는지 봐요.
+      </p>
+      <table className="pilot-mini-table">
+        <thead>
+          <tr>
+            <th scope="col">신뢰도</th>
+            <th scope="col">비교</th>
+            <th scope="col">정확 일치</th>
+            <th scope="col">일치율</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.band}>
+              <th scope="row">{row.label}</th>
+              <td className="mono">{row.comparedSessions}</td>
+              <td className="mono">{row.exactMatches}</td>
+              <td className="mono">{rateLabel(row.exactAgreement)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function ErrorTypePanel({ rows }: { rows: PilotErrorTypeStat[] }) {
+  return (
+    <div className="pilot-quality__block">
+      <div className="pilot-quality__head">
+        <span className="mono-label">교사 라벨별 일치</span>
+        <Icon name="layers" size={16} />
+      </div>
+      <p className="pilot-quality__hint">
+        교사가 정한 오류 유형마다 AI가 얼마나 맞았는지 봐요.
+      </p>
+      {rows.length === 0 ? (
+        <p className="muted">교사 라벨이 쌓이면 나타나요.</p>
+      ) : (
+        <ul className="pilot-quality__list">
+          {rows.map((row) => (
+            <li key={row.errorType}>
+              <ErrorTypeChip type={row.errorType} size="sm" />
+              <span className="mono">{row.total}건</span>
+              <strong className="mono">{rateLabel(row.aiExactAgreement)}</strong>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function ErrorPairPanel({ rows }: { rows: PilotErrorTypePair[] }) {
+  return (
+    <div className="pilot-quality__block">
+      <div className="pilot-quality__head">
+        <span className="mono-label">오류 유형 혼동</span>
+        <Icon name="shuffle" size={16} />
+      </div>
+      <p className="pilot-quality__hint">
+        AI 라벨과 교사 라벨의 오류 유형이 달라진 조합이에요.
+      </p>
+      {rows.length === 0 ? (
+        <p className="muted">아직 오류 유형이 어긋난 사례가 없어요.</p>
+      ) : (
+        <ul className="pilot-quality__pairs">
+          {rows.map((row) => (
+            <li key={`${row.aiErrorType}-${row.teacherErrorType}`}>
+              <ErrorTypeChip type={row.aiErrorType} size="sm" />
+              <Icon name="arrow-right" size={13} />
+              <ErrorTypeChip type={row.teacherErrorType} size="sm" />
+              <strong className="mono">{row.count}건</strong>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function EvalLabelCard({
   item,
   saving,
@@ -94,7 +186,7 @@ function EvalLabelCard({
     errorType !== item.proposedErrorType || conceptTag !== item.proposedConceptTag;
 
   return (
-    <article className="eval-card">
+    <article className="eval-card" id={`eval-${item.id}`}>
       <div className="eval-card__head">
         <div>
           <span className="eval-card__meta">
@@ -226,6 +318,7 @@ export default function PilotPage() {
   const { showToast } = useToast();
   const [tab, setTab] = useState<Tab>('analytics');
   const [evalSubject, setEvalSubject] = useState<'all' | EvalSubject>('all');
+  const [unlabeledOnly, setUnlabeledOnly] = useState(true);
   const [includeSamples, setIncludeSamples] = useState(false);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [resettingId, setResettingId] = useState<string | null>(null);
@@ -248,9 +341,25 @@ export default function PilotPage() {
 
   const filteredEval = useMemo(() => {
     const scenarios = evalData?.scenarios ?? [];
-    if (evalSubject === 'all') return scenarios;
-    return scenarios.filter((scenario) => scenario.subject === evalSubject);
-  }, [evalData, evalSubject]);
+    return scenarios.filter((scenario) => {
+      if (evalSubject !== 'all' && scenario.subject !== evalSubject) return false;
+      if (unlabeledOnly && scenario.label) return false;
+      return true;
+    });
+  }, [evalData, evalSubject, unlabeledOnly]);
+
+  const nextUnlabeled = useMemo(
+    () => filteredEval.find((item) => !item.label) ?? null,
+    [filteredEval],
+  );
+
+  function scrollToNextUnlabeled() {
+    if (!nextUnlabeled) return;
+    document.getElementById(`eval-${nextUnlabeled.id}`)?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'start',
+    });
+  }
 
   async function handleCsv() {
     try {
@@ -572,7 +681,7 @@ export default function PilotPage() {
                       <strong>정확 일치</strong>는 오류 유형과 개념 태그가 모두 같은 경우예요.
                     </li>
                     <li>
-                      <strong>수정률</strong>은 교사가 AI 라벨을 다른 라벨로 바꾼 비율이에요.
+                      <strong>수정</strong>은 교사가 AI 라벨을 다른 라벨로 바꾼 건수예요.
                     </li>
                     <li>
                       <strong>폴백</strong>은 AI 응답이 검증을 통과하지 못해 규칙 기반으로 대체된 스캔이에요.
@@ -585,6 +694,25 @@ export default function PilotPage() {
                   </Link>
                 </section>
               </div>
+
+              <section className="panel panel--paper pilot-quality">
+                <div className="panel__head">
+                  <div>
+                    <span className="eyebrow">평가 품질</span>
+                    <h2>신뢰도가 실제 일치와 맞나요?</h2>
+                    <p>
+                      AI 진단이 적용된 스캔 중 교사 라벨이 있는 것만 계산해요. 표본 수와 함께
+                      해석해 주세요.
+                    </p>
+                  </div>
+                  <span className="panel__hint">AI 비교 {summary.ai.comparedSessions}건</span>
+                </div>
+                <div className="pilot-quality__grid">
+                  <CalibrationPanel rows={analytics.calibration} />
+                  <ErrorTypePanel rows={analytics.errorTypeStats} />
+                  <ErrorPairPanel rows={analytics.errorTypePairs} />
+                </div>
+              </section>
             </>
           ) : null}
         </div>
@@ -619,6 +747,7 @@ export default function PilotPage() {
                   <strong>
                     {evalCounts.labeled} / {evalCounts.total} 확정
                   </strong>
+                  <span>미확정 {evalCounts.total - evalCounts.labeled}개</span>
                   {(['science', 'korean', 'social'] as EvalSubject[]).map((subject) => (
                     <span key={subject}>
                       {subjectLabel(subject)} {evalCounts.bySubject[subject].labeled}/
@@ -650,6 +779,23 @@ export default function PilotPage() {
                   </button>
                 ))}
               </div>
+              <label className="pilot-sample-toggle">
+                <input
+                  type="checkbox"
+                  checked={unlabeledOnly}
+                  onChange={(event) => setUnlabeledOnly(event.target.checked)}
+                />
+                미확정만 보기
+              </label>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon="arrow-right"
+                disabled={!nextUnlabeled}
+                onClick={scrollToNextUnlabeled}
+              >
+                다음 미확정
+              </Button>
               <p className="pilot-eval-tools__hint">
                 <Icon name="key" size={14} />
                 내보낸 뒤 <code>npm run ai:eval -- --labels=teacher-labels.json --set=teacher</code>
@@ -671,6 +817,17 @@ export default function PilotPage() {
                 다시 시도
               </Button>
             </div>
+          ) : filteredEval.length === 0 ? (
+            <EmptyState
+              icon="check-circle"
+              title={unlabeledOnly ? '미확정 시나리오가 없어요' : '조건에 맞는 시나리오가 없어요'}
+              description={
+                unlabeledOnly
+                  ? '이 과목의 라벨을 모두 확정했어요. 전체 보기를 켜면 확정한 라벨을 다시 볼 수 있어요.'
+                  : '과목 필터를 바꾸거나 미확정 보기를 해제해 보세요.'
+              }
+              action={null}
+            />
           ) : (
             <div className="eval-list">
               {filteredEval.map((item) => (

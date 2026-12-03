@@ -771,6 +771,31 @@ const byLabelSource = Object.fromEntries(
     summarize(rows.filter((row) => row.labelSource === source)),
   ]),
 );
+const confidenceBands = [
+  { band: 'high', label: '높음 (0.8 이상)', min: 0.8 },
+  { band: 'medium', label: '보통 (0.6~0.79)', min: 0.6 },
+  { band: 'low', label: '낮음 (0.6 미만)', min: 0 },
+];
+const byConfidence = Object.fromEntries(
+  confidenceBands.map((item) => {
+    const bandRows = rows.filter(
+      (row) =>
+        row.diagnosisAccepted &&
+        typeof row.aiConfidence === 'number' &&
+        row.aiConfidence >= item.min &&
+        (item.band === 'high' || row.aiConfidence < (item.band === 'medium' ? 0.8 : 0.6)),
+    );
+    return [
+      item.band,
+      {
+        label: item.label,
+        scenarios: bandRows.length,
+        aiErrorTypeMatches: bandRows.filter((row) => row.aiErrorMatch).length,
+        aiConceptMatches: bandRows.filter((row) => row.aiConceptMatch).length,
+      },
+    ];
+  }),
+);
 
 const report = {
   generatedAt: new Date().toISOString(),
@@ -793,6 +818,7 @@ const report = {
   totalOutput,
   bySubject,
   byLabelSource,
+  byConfidence,
   rows,
 };
 
@@ -845,6 +871,7 @@ console.log(JSON.stringify({
       },
     ]),
   ),
+  byConfidence,
   rows: rows.map((row) => ({
     scenario: row.scenarioId,
     labelSource: row.labelSource,

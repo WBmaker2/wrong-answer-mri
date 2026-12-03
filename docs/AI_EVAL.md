@@ -113,7 +113,7 @@ npm run ai:eval -- --labels=teacher-labels.json --set=teacher
 - 교사는 `/teacher/pilot`의 **교사 라벨 평가** 탭에서 오류 유형·개념 태그를 확인·수정하고 저장합니다.
 - 저장된 라벨만 `--set=teacher` 평가의 기준이 됩니다. 제안 라벨은 자동으로 정답 처리하지 않습니다.
 - 교사 라벨이 없으면 `--set=teacher` 실행은 안내 문구와 함께 종료합니다.
-- 평가 결과 JSON에는 `labelSet`, `teacherLabelCount`, `byLabelSource`, `bySubject`가 추가됩니다.
+- 평가 결과 JSON에는 `labelSet`, `teacherLabelCount`, `byLabelSource`, `bySubject`, `byConfidence`가 추가됩니다.
 
 > 2026-12-03 현재 저장된 교사 라벨은 0개입니다. 실제 교사가 화면에서 확정한 뒤 `npm run ai:eval:teacher`로 측정합니다.
 
@@ -121,6 +121,7 @@ npm run ai:eval -- --labels=teacher-labels.json --set=teacher
 
 - `bySubject.math|science|korean|social`: 과목별 시나리오 수, 진단 통과, 라벨 일치, 평균 지연, 토큰 합계입니다.
 - `byLabelSource.dev|teacher`: 개발자 라벨과 교사 라벨을 분리한 결과입니다.
+- `byConfidence.high|medium|low`: AI가 말한 신뢰도 구간별 오류 유형·개념 일치입니다.
 - `rows[].scenario`: 시나리오 ID, `rows[].problem`: 문제 ID입니다.
 - `--mode=reply`만 실행하면 진단 지연은 `null`로 표시됩니다.
 

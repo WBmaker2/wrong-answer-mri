@@ -280,6 +280,55 @@ describe('pilot analytics', () => {
         count: 1,
       },
     ]);
+    expect(analytics.calibration).toEqual([
+      {
+        band: 'high',
+        label: '높음 (0.8 이상)',
+        comparedSessions: 1,
+        exactMatches: 1,
+        errorTypeMatches: 1,
+        exactAgreement: 1,
+      },
+      {
+        band: 'medium',
+        label: '보통 (0.6~0.79)',
+        comparedSessions: 1,
+        exactMatches: 0,
+        errorTypeMatches: 0,
+        exactAgreement: 0,
+      },
+      {
+        band: 'low',
+        label: '낮음 (0.6 미만)',
+        comparedSessions: 0,
+        exactMatches: 0,
+        errorTypeMatches: 0,
+        exactAgreement: null,
+      },
+    ]);
+    expect(
+      analytics.errorTypeStats.find((item) => item.errorType === 'concept_gap'),
+    ).toMatchObject({
+      total: 2,
+      aiCompared: 2,
+      aiExactMatches: 1,
+      aiErrorTypeMatches: 1,
+      aiExactAgreement: 0.5,
+    });
+    expect(
+      analytics.errorTypeStats.find((item) => item.errorType === 'procedure_error'),
+    ).toMatchObject({
+      total: 1,
+      aiCompared: 0,
+      aiExactAgreement: null,
+    });
+    expect(analytics.errorTypePairs).toEqual([
+      {
+        aiErrorType: 'reading_error',
+        teacherErrorType: 'concept_gap',
+        count: 1,
+      },
+    ]);
     expect(analytics.eval).toEqual({ total: 1, labeled: 1 });
 
     const science = analytics.subjects.find((item) => item.subject === 'science');
