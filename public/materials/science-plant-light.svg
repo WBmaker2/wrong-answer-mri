@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" role="img" aria-labelledby="title desc">
+  <title id="title">햇빛을 받는 식물과 상자 속 식물 비교</title>
+  <desc id="desc">창가에서 햇빛을 받는 화분과 어두운 상자 안에 있는 화분을 나란히 그린 관찰 그림입니다.</desc>
+  <rect width="800" height="450" fill="#f7f3e8"/>
+  <rect x="30" y="30" width="740" height="390" rx="22" fill="#fffdf7" stroke="#d9d1bd" stroke-width="3"/>
+  <circle cx="150" cy="115" r="48" fill="#f6c94c"/>
+  <g stroke="#f6c94c" stroke-width="8" stroke-linecap="round">
+    <path d="M150 42v-18M150 206v-18M77 115H59M241 115h-18M98 63L85 50M215 180l-13-13M202 63l13-13M85 180l13-13"/>
+  </g>
+  <text x="150" y="122" text-anchor="middle" font-family="sans-serif" font-size="24" font-weight="700" fill="#7a5a00">햇빛</text>
+  <path d="M120 305h160l-18 96H138z" fill="#c7744b"/>
+  <path d="M200 305V210" stroke="#4f7d3a" stroke-width="10" stroke-linecap="round"/>
+  <path d="M200 250c-45 0-64-26-66-52 35-3 61 13 66 52z" fill="#6aa84f"/>
+  <path d="M200 225c45 0 64-26 66-52-35-3-61 13-66 52z" fill="#7fbf5f"/>
+  <text x="200" y="435" text-anchor="middle" font-family="sans-serif" font-size="22" font-weight="700" fill="#3e4935">햇빛을 받는 식물</text>
+  <rect x="430" y="95" width="290" height="235" rx="16" fill="#5b5142"/>
+  <rect x="455" y="120" width="240" height="185" rx="10" fill="#2d2a24"/>
+  <path d="M500 305h130l-14 70h-102z" fill="#8d6545"/>
+  <path d="M565 305V240" stroke="#6d8d58" stroke-width="8" stroke-linecap="round"/>
+  <path d="M565 270c-30 0-42-18-44-35 24-2 40 9 44 35z" fill="#7e9d69"/>
+  <path d="M565 255c30 0 42-18 44-35-24-2-40 9-44 35z" fill="#8db277"/>
+  <text x="575" y="365" text-anchor="middle" font-family="sans-serif" font-size="21" font-weight="700" fill="#f4ead4">상자 속 식물</text>
+  <rect x="430" y="340" width="290" height="2" fill="#d9d1bd"/>
+  <text x="575" y="405" text-anchor="middle" font-family="sans-serif" font-size="22" font-weight="700" fill="#3e4935">빛이 거의 들어오지 않아요</text>
+</svg>

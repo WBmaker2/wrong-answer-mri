@@ -1,0 +1,373 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createServer, type Server } from 'node:http';
+import type { Database } from './store';
+import * as store from './store';
+import { configureExternalAuth } from './externalAuth';
+import { handleMriApi } from './api';
+import { configureUploadStore } from './uploads';
+
+let server: Server | null = null;
+let base = '';
+let memory: Database | null = null;
+let studentToken = '';
+let teacherToken = '';
+const uploads = new Map<string, Buffer>();
+
+async function request(
+  path: string,
+  options: {
+    method?: string;
+    token?: string | null;
+    appCheck?: string;
+    customAuth?: boolean;
+    body?: unknown;
+  } = {},
+) {
+  const headers: Record<string, string> = {};
+  if (options.token) {
+    headers[options.customAuth ? 'x-mri-authorization' : 'Authorization'] =
+      `Bearer ${options.token}`;
+  }
+  if (options.appCheck) headers['x-firebase-appcheck'] = options.appCheck;
+  if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+
+  const response = await fetch(`${base}${path}`, {
+    method: options.method ?? 'GET',
+    headers,
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+  });
+  const json = (await response.json()) as any;
+  return { status: response.status, json };
+}
+
+beforeAll(async () => {
+  process.env.MRI_SEED_SAMPLES = '1';
+  process.env.MRI_REQUIRE_FIREBASE_IDENTITY = '1';
+  process.env.MRI_ALLOW_CODE_LOGIN = '0';
+  process.env.MRI_ALLOW_DEMO = '0';
+  process.env.MRI_ENFORCE_APP_CHECK = '0';
+
+  store.configureStorage({
+    read: async () =>
+      memory ? (JSON.parse(JSON.stringify(memory)) as Database) : null,
+    write: async (next) => {
+      memory = JSON.parse(JSON.stringify(next)) as Database;
+    },
+    cacheTtlMs: 0,
+  });
+
+  configureUploadStore({
+    put: async ({ id, buffer, contentType }) => {
+      const extension = contentType === 'image/png' ? 'png' : 'jpg';
+      uploads.set(`${id}.${extension}`, buffer);
+      return { url: `/api/uploads/${id}.${extension}` };
+    },
+    get: async (id) => {
+      const buffer = uploads.get(id);
+      return buffer ? { buffer, contentType: id.endsWith('.png') ? 'image/png' : 'image/jpeg' } : null;
+    },
+  });
+
+  configureExternalAuth({
+    verifyStudent: async (token) => {
+      if (token === 'student-id-token') return { uid: 'firebase-student-1' };
+      throw new Error('invalid student token');
+    },
+    verifyTeacher: async (token) => {
+      if (token === 'teacher-id-token') {
+        return {
+          uid: 'firebase-teacher-1',
+          email: 'teacher@mri-lab.local',
+          name: '테스트 선생님',
+        };
+      }
+      if (token === 'teacher-alias-token') {
+        return {
+          uid: 'firebase-teacher-alias',
+          email: 'teacher.alias@mri-lab.local',
+          name: '테스트 선생님',
+        };
+      }
+      throw new Error('invalid teacher token');
+    },
+    verifyAppCheck: async (token) => {
+      if (token === 'app-check-token') return;
+      throw new Error('invalid app check token');
+    },
+  });
+
+  server = createServer((req, res) => {
+    void handleMriApi(req, res);
+  });
+  await new Promise<void>((resolve, reject) => {
+    server!.once('error', reject);
+    server!.listen(0, '127.0.0.1', () => resolve());
+  });
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('server address missing');
+  base = `http://127.0.0.1:${address.port}`;
+});
+
+afterAll(async () => {
+  configureExternalAuth(null);
+  configureUploadStore(null);
+  if (server) {
+    await new Promise<void>((resolve) => server!.close(() => resolve()));
+  }
+});
+
+describe('firebase-auth API bridge', () => {
+  it('reports Firebase auth mode and disables local-only switches', async () => {
+    const health = await request('/api/health');
+    expect(health.status).toBe(200);
+    expect(health.json.authMode).toBe('firebase');
+    expect(health.json.codeLogin).toBe(false);
+    expect(health.json.demo).toBe(false);
+  });
+
+  it('joins a student with a verified Firebase identity and reuses the UID', async () => {
+    const joined = await request('/api/join', {
+      method: 'POST',
+      token: 'student-id-token',
+      body: { code: 'MRI-5-2', nickname: '파이어학생' },
+    });
+    expect(joined.status).toBe(200);
+    expect(joined.json.student.uid).toBe('firebase-student-1');
+    studentToken = joined.json.token;
+
+    const bootstrap = await request('/api/student/bootstrap', {
+      token: studentToken,
+    });
+    expect(bootstrap.status).toBe(200);
+    expect(bootstrap.json.student.label).toBe('파이어학생');
+    expect(bootstrap.json.problems.length).toBe(24);
+    expect(bootstrap.json.sessions.length).toBe(0);
+
+    const rejoined = await request('/api/join', {
+      method: 'POST',
+      token: 'student-id-token',
+      body: { code: 'MRI-6-1', nickname: '파이어학생2' },
+    });
+    expect(rejoined.status).toBe(200);
+    expect(rejoined.json.student.uid).toBe('firebase-student-1');
+    expect(rejoined.json.student.classroomCode).toBe('MRI-6-1');
+  });
+
+  it('signs a teacher in through Google and exposes their seeded classrooms', async () => {
+    const login = await request('/api/teacher/firebase-login', {
+      method: 'POST',
+      token: 'teacher-id-token',
+      body: {},
+    });
+    expect(login.status).toBe(200);
+    expect(login.json.teacher.email).toBe('teacher@mri-lab.local');
+    expect(login.json.teacher.classroomCodes).toHaveLength(4);
+    teacherToken = login.json.token;
+
+    const bootstrap = await request('/api/teacher/bootstrap', {
+      token: teacherToken,
+    });
+    expect(bootstrap.status).toBe(200);
+    expect(bootstrap.json.problems).toHaveLength(62);
+    expect(bootstrap.json.classrooms).toHaveLength(4);
+    expect(bootstrap.json.sessions).toHaveLength(8);
+    expect(bootstrap.json.students.length).toBeGreaterThanOrEqual(7);
+  });
+
+  it('exposes pilot analytics and the teacher label scenarios', async () => {
+    const pilot = await request('/api/teacher/pilot', { token: teacherToken });
+    expect(pilot.status).toBe(200);
+    expect(pilot.json.subjects).toHaveLength(4);
+    expect(pilot.json.eval.total).toBe(30);
+    expect(pilot.json.pricing.currency).toBe('USD');
+    expect(pilot.json.summary.scans).toBe(0);
+    expect(pilot.json.excludedSamples).toBe(8);
+
+    const withSamples = await request('/api/teacher/pilot?samples=1', {
+      token: teacherToken,
+    });
+    expect(withSamples.json.summary.scans).toBe(8);
+    expect(withSamples.json.excludedSamples).toBe(0);
+
+    const evalResponse = await request('/api/teacher/eval', { token: teacherToken });
+    expect(evalResponse.status).toBe(200);
+    expect(evalResponse.json.counts.total).toBe(30);
+    expect(evalResponse.json.counts.labeled).toBe(0);
+    expect(evalResponse.json.scenarios).toHaveLength(30);
+  });
+
+  it('saves, exports and resets a teacher eval label', async () => {
+    const saved = await request('/api/teacher/eval/labels', {
+      method: 'POST',
+      token: teacherToken,
+      body: {
+        scenarioId: 'teacher-sci-state-01',
+        errorType: 'concept_gap',
+        conceptTag: 'science-state',
+        note: '물이 사라진다고 생각한 개념 오류예요.',
+      },
+    });
+    expect(saved.status).toBe(200);
+    expect(saved.json.label.status).toBe('confirmed');
+    expect(saved.json.eval.counts.labeled).toBe(1);
+
+    const exported = await fetch(`${base}/api/teacher/eval/export`, {
+      headers: { Authorization: `Bearer ${teacherToken}` },
+    });
+    expect(exported.status).toBe(200);
+    const exportBody = (await exported.json()) as { labels: Array<{ scenarioId: string }> };
+    expect(exportBody.labels).toHaveLength(1);
+    expect(exportBody.labels[0].scenarioId).toBe('teacher-sci-state-01');
+
+    const pilot = await request('/api/teacher/pilot', { token: teacherToken });
+    expect(pilot.json.eval.labeled).toBe(1);
+
+    const reset = await request('/api/teacher/eval/labels/teacher-sci-state-01', {
+      method: 'DELETE',
+      token: teacherToken,
+    });
+    expect(reset.status).toBe(200);
+    expect(reset.json.eval.counts.labeled).toBe(0);
+  });
+
+  it('rejects a label with a concept tag from another subject', async () => {
+    const rejected = await request('/api/teacher/eval/labels', {
+      method: 'POST',
+      token: teacherToken,
+      body: {
+        scenarioId: 'teacher-kor-vocab-01',
+        errorType: 'concept_gap',
+        conceptTag: 'science-sound',
+      },
+    });
+    expect(rejected.status).toBe(400);
+    expect(rejected.json.error.code).toBe('INVALID_INPUT');
+  });
+
+  it('uploads a PNG to the configured store and rejects non-images', async () => {
+    const png =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const uploaded = await request('/api/teacher/uploads', {
+      method: 'POST',
+      token: teacherToken,
+      body: { filename: 'pixel.png', contentType: 'image/png', data: png },
+    });
+    expect(uploaded.status).toBe(200);
+    expect(uploaded.json.upload.url).toMatch(/^\/api\/uploads\/up_.+\.png$/);
+    expect(uploaded.json.upload.size).toBeGreaterThan(0);
+
+    const image = await fetch(`${base}${uploaded.json.upload.url}`);
+    expect(image.status).toBe(200);
+    expect(image.headers.get('content-type')).toBe('image/png');
+    const bytes = Buffer.from(await image.arrayBuffer());
+    expect(bytes.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+
+    const binary = await fetch(`${base}/api/teacher/uploads`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${teacherToken}`,
+        'Content-Type': 'image/png',
+        'x-mri-filename': encodeURIComponent('binary.png'),
+      },
+      body: Buffer.from(png, 'base64'),
+    });
+    expect(binary.status).toBe(200);
+    const binaryBody = (await binary.json()) as {
+      upload: { url: string; filename: string; contentType: string };
+    };
+    expect(binaryBody.upload.filename).toBe('binary.png');
+    expect(binaryBody.upload.contentType).toBe('image/png');
+    expect(binaryBody.upload.url).toMatch(/^\/api\/uploads\/up_.+\.png$/);
+
+    const rejected = await request('/api/teacher/uploads', {
+      method: 'POST',
+      token: teacherToken,
+      body: {
+        filename: 'fake.png',
+        contentType: 'image/png',
+        data: Buffer.from('this is definitely not a png image but it is long enough').toString(
+          'base64',
+        ),
+      },
+    });
+    expect(rejected.status).toBe(400);
+    expect(rejected.json.error.code).toBe('INVALID_IMAGE');
+  });
+
+  it('maps an additional teacher email to the same account', async () => {
+    const db = await store.loadDatabase();
+    const primary = db.teachers.find(
+      (teacher) => teacher.email === 'teacher@mri-lab.local',
+    );
+    expect(primary).toBeTruthy();
+    primary!.emails = [...(primary!.emails ?? []), 'teacher.alias@mri-lab.local'];
+    await store.saveDatabase(db);
+
+    const login = await request('/api/teacher/firebase-login', {
+      method: 'POST',
+      token: 'teacher-alias-token',
+      body: {},
+    });
+    expect(login.status).toBe(200);
+    expect(login.json.teacher.uid).toBe(primary!.uid);
+    expect(login.json.teacher.classroomCodes).toHaveLength(4);
+  });
+
+  it('blocks classroom-code and demo-student endpoints in deployed mode', async () => {
+    const codeLogin = await request('/api/teacher/login', {
+      method: 'POST',
+      body: { code: 'MRI-TEACHER' },
+    });
+    expect(codeLogin.status).toBe(403);
+    expect(codeLogin.json.error.code).toBe('CODE_LOGIN_DISABLED');
+
+    const demo = await request('/api/demo/student', { method: 'POST' });
+    expect(demo.status).toBe(403);
+    expect(demo.json.error.code).toBe('DEMO_DISABLED');
+
+    const anonymousJoin = await request('/api/join', {
+      method: 'POST',
+      body: { code: 'MRI-5-2', nickname: '무명' },
+    });
+    expect(anonymousJoin.status).toBe(401);
+    expect(anonymousJoin.json.error.code).toBe('FIREBASE_AUTH_REQUIRED');
+  });
+
+  it('rejects an unverified teacher token', async () => {
+    const login = await request('/api/teacher/firebase-login', {
+      method: 'POST',
+      token: 'bad-teacher-token',
+      body: {},
+    });
+    expect(login.status).toBe(403);
+    expect(login.json.error.code).toBe('TEACHER_NOT_ALLOWED');
+  });
+
+  it('enforces App Check when the deployment flag is on', async () => {
+    process.env.MRI_ENFORCE_APP_CHECK = '1';
+    try {
+      const blocked = await request('/api/student/bootstrap', {
+        token: studentToken,
+      });
+      expect(blocked.status).toBe(401);
+      expect(blocked.json.error.code).toBe('APP_CHECK_REQUIRED');
+
+      const allowed = await request('/api/student/bootstrap', {
+        token: studentToken,
+        appCheck: 'app-check-token',
+      });
+      expect(allowed.status).toBe(200);
+    } finally {
+      process.env.MRI_ENFORCE_APP_CHECK = '0';
+    }
+  });
+
+  it('accepts app tokens through the Cloud Run-safe custom header', async () => {
+    const bootstrap = await request('/api/student/bootstrap', {
+      token: studentToken,
+      customAuth: true,
+    });
+    expect(bootstrap.status).toBe(200);
+    expect(bootstrap.json.student.uid).toBe('firebase-student-1');
+  });
+});

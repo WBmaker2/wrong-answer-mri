@@ -1,0 +1,17 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Problem images are teacher-uploaded learning materials. The browser
+    // never writes them directly; the API uses the Admin SDK. Reads are public
+    // through an unguessable object path + download token URL.
+    match /problem-media/{fileName} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

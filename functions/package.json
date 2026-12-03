@@ -1,0 +1,26 @@
+{
+  "name": "wrong-answer-mri-functions",
+  "private": true,
+  "version": "0.3.0",
+  "main": "lib/index.js",
+  "engines": {
+    "node": "22"
+  },
+  "scripts": {
+    "sync": "node scripts/sync-generated.mjs",
+    "build": "node scripts/sync-generated.mjs && tsc",
+    "lint": "tsc --noEmit",
+    "serve": "npm run build && firebase emulators:start --only functions",
+    "seed": "node scripts/seed.mjs",
+    "cleanup:test": "node scripts/cleanup-test-data.mjs",
+    "deploy": "firebase deploy --only functions"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0",
+    "firebase-functions": "^6.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "~5.9.2"
+  }
+}

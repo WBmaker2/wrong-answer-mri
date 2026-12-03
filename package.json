@@ -1,0 +1,42 @@
+{
+  "name": "wrong-answer-mri",
+  "private": true,
+  "version": "0.3.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "emulators": "firebase emulators:start --project demo-wrong-answer-mri --only auth,firestore,functions,hosting",
+    "build:functions": "npm --prefix functions run build",
+    "seed:cloud": "npm --prefix functions run build && npm --prefix functions run seed --",
+    "cleanup:test": "npm --prefix functions run cleanup:test --",
+    "ai:key": "bash scripts/set-ai-key.sh",
+    "ai:eval": "npm --prefix functions run build && node scripts/ai-eval.mjs",
+    "ai:eval:teacher": "npm --prefix functions run build && node scripts/ai-eval.mjs --set=teacher",
+    "deploy:hosting": "npm run build && firebase deploy --only hosting",
+    "deploy:functions": "npm --prefix functions run build && firebase deploy --only functions",
+    "deploy:storage": "firebase deploy --only storage",
+    "deploy": "npm run build && firebase deploy --only hosting,firestore:rules,firestore:indexes,storage,functions"
+  },
+  "dependencies": {
+    "firebase": "^12.19.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "react-router-dom": "^7.9.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "typescript": "~5.9.2",
+    "vite": "^7.1.0",
+    "vitest": "^5.1.2"
+  }
+}

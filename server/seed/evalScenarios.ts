@@ -1,0 +1,417 @@
+import type { EvalScenario, EvalSubject } from '../../shared/contracts';
+import { SEED_PROBLEMS } from './problems';
+
+type ScenarioInput = Omit<EvalScenario, 'subject' | 'grade' | 'unit' | 'prompt'> & {
+  problemId: string;
+};
+
+function scenario(input: ScenarioInput): EvalScenario {
+  const problem = SEED_PROBLEMS.find((item) => item.id === input.problemId);
+  if (!problem || problem.subject === 'math') {
+    throw new Error(`평가 시나리오의 문제를 찾을 수 없습니다: ${input.problemId}`);
+  }
+  return {
+    ...input,
+    subject: problem.subject as EvalSubject,
+    grade: problem.grade,
+    unit: problem.unit,
+    prompt: problem.text,
+  };
+}
+
+/**
+ * 교사가 검토할 과학·국어·사회 평가 시나리오입니다.
+ * `proposed*` 값은 교사 검토 전 제안이며, 교사가 화면에서 확정해야 평가 기준이 됩니다.
+ */
+export const TEACHER_EVAL_SCENARIOS: EvalScenario[] = [
+  scenario({
+    id: 'teacher-sci-sound-01',
+    problemId: 'sci-sound-01',
+    answer: '진공',
+    reasoning: '소리는 공기가 없어도 진공 속에서도 들릴 것 같아요.',
+    replies: [
+      '소리가 귀까지 어떻게 오는지 묻는 문제예요.',
+      '진공에서도 소리가 들릴 것 같아요.',
+      '공기가 소리를 전달한다는 생각은 못 했어요.',
+    ],
+    proposedErrorType: 'concept_gap',
+    proposedConceptTag: 'science-sound',
+  }),
+  scenario({
+    id: 'teacher-sci-animal-01',
+    problemId: 'sci-animal-01',
+    answer: '허파',
+    reasoning: '물고기도 강아지처럼 허파로 숨을 쉰다고 생각했어요.',
+    replies: [
+      '물고기가 무엇으로 숨을 쉬는지 묻는 문제예요.',
+      '물고기도 허파가 있을 거라고 생각했어요.',
+      '아가미라는 말을 들어 본 것 같아요.',
+    ],
+    proposedErrorType: 'concept_gap',
+    proposedConceptTag: 'science-animal',
+  }),
+  scenario({
+    id: 'teacher-sci-state-01',
+    problemId: 'sci-state-01',
+    answer: '물이 사라진다',
+    reasoning: '물이 끓으면 없어져요.',
+    replies: [
+      '물이 끓을 때 변하는 모습을 묻는 문제예요.',
+      '물이 끓으면 사라지는 것 같아요.',
+      '수증기로 변한다는 생각은 못 했어요.',
+    ],
+    proposedErrorType: 'concept_gap',
+    proposedConceptTag: 'science-state',
+  }),
+  scenario({
+    id: 'teacher-sci-magnet-01',
+    problemId: 'sci-magnet-01',
+    answer: '서로 끌어당긴다',
+    reasoning: '같은 극끼리 끌어당긴다고 생각했어요.',
+    replies: [
+      '자석의 같은 극끼리 가까이 했을 때를 묻는 문제예요.',
+      '같은 극끼리 끌어당긴다고 생각했어요.',
+      '밀어낸다는 걸 헷갈렸어요.',
+    ],
+    proposedErrorType: 'concept_gap',
+    proposedConceptTag: 'science-magnet',
+  }),
+  scenario({
+    id: 'teacher-sci-electric-01',
+    problemId: 'sci-electric-01',
+    answer: '전선 한쪽만 전구에 연결한다',
+    reasoning: '전선 한쪽만 연결해도 불이 켜질 것 같아요.',
+    replies: [
+      '전구에 불이 켜지는 연결 방법을 묻는 문제예요.',
+      '전선 한쪽만 연결해도 켜질 것 같아요.',
+      '전지의 두 극을 모두 연결해야 한다는 걸 몰랐어요.',
+    ],
+    proposedErrorType: 'concept_gap',
+    proposedConceptTag: 'science-electricity',
+  }),
+  scenario({
+    id: 'teacher-sci-plant-01',
+    problemId: 'sci-plant-01',
+    answer: '햇빛, 기름, 소리',
+    reasoning: '식물도 햇빛과 물이 필요하지만 기름과 소리도 도움이 될 것 같아요.',
+    replies: [
+      '식물이 자라는 데 필요한 것을 묻는 문제예요.',
+      '햇빛과 물은 확실히 필요한 것 같아요.',
+      '공기가 필요하다는 건 생각하지 못했어요.',
+    ],
+    proposedErrorType: 'concept_gap',
+    proposedConceptTag: 'science-plant',
+  }),
+  scenario({
+    id: 'teacher-sci-dissolve-01',
+    problemId: 'sci-dissolve-01',
+    answer: '소금이 완전히 사라진다',
+    reasoning: '소금이 물에 녹으면 없어지는 것 같아요.',
+    replies: [
+      '소금을 물에 넣으면 어떻게 되는지 묻는 문제예요.',
+      '녹으면 사라지는 것이라고 생각했어요.',
+      '물은 짠맛이 남는다는 걸 놓쳤어요.',
+    ],
+    proposedErrorType: 'concept_gap',
+    proposedConceptTag: 'science-dissolve',
+  }),
+  scenario({
+    id: 'teacher-sci-light-01',
+    problemId: 'sci-light-01',
+    answer: '완전히 똑같이 보인다',
+    reasoning: '거울은 물체를 그대로 비추니까 똑같이 보인다고 생각했어요.',
+    replies: [
+      '거울에 비친 모습이 실제와 어떻게 다른지 묻는 문제예요.',
+      '거울은 그대로 비추는 것 같아요.',
+      '좌우가 반대라는 건 들어 본 것 같아요.',
+    ],
+    proposedErrorType: 'concept_gap',
+    proposedConceptTag: 'science-light',
+  }),
+  scenario({
+    id: 'teacher-sci-ecosystem-01',
+    problemId: 'sci-ecosystem-01',
+    answer: '소비자',
+    reasoning: '동물이 먹이 사슬의 시작이라고 생각했어요.',
+    replies: [
+      '먹이 사슬의 시작이 무엇인지 묻는 문제예요.',
+      '동물이 먼저 먹이를 먹는다고 생각했어요.',
+      '식물이 생산자라는 걸 놓쳤어요.',
+    ],
+    proposedErrorType: 'concept_gap',
+    proposedConceptTag: 'science-ecosystem',
+  }),
+  scenario({
+    id: 'teacher-sci-moon-01',
+    problemId: 'sci-moon-01',
+    answer: '달바다',
+    reasoning: '달 표면의 둥근 구덩이를 달바다라고 생각했어요.',
+    replies: [
+      '달 표면의 둥근 구덩이 이름을 묻는 문제예요.',
+      '달바다라고 들었던 것 같아요.',
+      '운석이 부딪혀 생긴다는 건 알고 있어요.',
+    ],
+    proposedErrorType: 'concept_gap',
+    proposedConceptTag: 'science-earth',
+  }),
+  scenario({
+    id: 'teacher-kor-vocab-01',
+    problemId: 'kor-vocab-01',
+    answer: '즐겁다',
+    reasoning: '기쁘다와 즐겁다가 비슷해서 즐겁다를 골랐어요.',
+    replies: [
+      '기쁘다와 반대되는 말을 찾는 문제예요.',
+      '기쁘다와 즐겁다가 비슷한 말이라고 생각했어요.',
+      '슬프다는 반대말이라는 걸 놓쳤어요.',
+    ],
+    proposedErrorType: 'concept_gap',
+    proposedConceptTag: 'korean-vocabulary',
+  }),
+  scenario({
+    id: 'teacher-kor-spell-01',
+    problemId: 'kor-spell-01',
+    answer: '되요',
+    reasoning: '소리 나는 대로 되요라고 썼어요.',
+    replies: [
+      '안 ___요에 들어갈 말을 고르는 문제예요.',
+      '소리 나는 대로 되요라고 썼어요.',
+      '되어요로 바꾸어 확인해야 한다는 걸 몰랐어요.',
+    ],
+    proposedErrorType: 'concept_gap',
+    proposedConceptTag: 'korean-spelling',
+  }),
+  scenario({
+    id: 'teacher-kor-sentence-01',
+    problemId: 'kor-sentence-01',
+    answer: '책을',
+    reasoning: '책을 읽는 사람이 동수라고 생각해서 책을을 주어로 골랐어요.',
+    replies: [
+      '문장에서 주어를 찾는 문제예요.',
+      '책을 읽는 사람이 동수라서 책을이 주어인 줄 알았어요.',
+      '주어는 동수라는 걸 놓쳤어요.',
+    ],
+    proposedErrorType: 'concept_gap',
+    proposedConceptTag: 'korean-sentence',
+  }),
+  scenario({
+    id: 'teacher-kor-reading-01',
+    problemId: 'kor-reading-01',
+    answer: '민지는 우산을 아주 좋아한다',
+    reasoning: '우산이 나와서 민지가 우산을 좋아한다고 생각했어요.',
+    replies: [
+      '글의 중심 생각을 고르는 문제예요.',
+      '우산이 나와서 우산을 좋아한다고 생각했어요.',
+      '비가 와서 불편했다는 중심 생각을 놓쳤어요.',
+    ],
+    proposedErrorType: 'reading_error',
+    proposedConceptTag: 'korean-reading',
+  }),
+  scenario({
+    id: 'teacher-kor-honorific-01',
+    problemId: 'kor-honorific-01',
+    answer: '먹는다',
+    reasoning: '할아버지께도 먹는다고 말해도 될 것 같아요.',
+    replies: [
+      '할아버지께 먹다를 높여 말하는 문제예요.',
+      '먹는다고 말해도 높임이 되는 줄 알았어요.',
+      '잡수시다를 써야 한다는 걸 몰랐어요.',
+    ],
+    proposedErrorType: 'concept_gap',
+    proposedConceptTag: 'korean-honorific',
+  }),
+  scenario({
+    id: 'teacher-kor-sentence-02',
+    problemId: 'kor-sentence-02',
+    answer: '꽃이',
+    reasoning: '문장에서 가장 앞에 있는 꽃이가 서술어라고 생각했어요.',
+    replies: [
+      '서술어를 찾는 문제예요.',
+      '꽃이가 문장의 중심이라고 생각했어요.',
+      '피었다가 동작을 나타내는 말이라는 걸 놓쳤어요.',
+    ],
+    proposedErrorType: 'concept_gap',
+    proposedConceptTag: 'korean-sentence',
+  }),
+  scenario({
+    id: 'teacher-kor-vocab-02',
+    problemId: 'kor-vocab-02',
+    answer: '길다',
+    reasoning: '넓다와 반대되는 느낌이 길다라고 생각했어요.',
+    replies: [
+      '넓다의 반대말을 찾는 문제예요.',
+      '넓다와 길다가 반대라고 생각했어요.',
+      '좁다라는 말이 떠오르지 않았어요.',
+    ],
+    proposedErrorType: 'concept_gap',
+    proposedConceptTag: 'korean-vocabulary',
+  }),
+  scenario({
+    id: 'teacher-kor-reading-02',
+    problemId: 'kor-reading-02',
+    answer: '도서관에서 자고 싶었다',
+    reasoning: '지우가 책을 덮었으니까 피곤해서 자고 싶다고 생각했어요.',
+    replies: [
+      '지우의 마음을 짐작하는 문제예요.',
+      '책을 덮은 걸 보고 졸린 줄 알았어요.',
+      '창밖 새소리에 호기심이 생겼다는 걸 놓쳤어요.',
+    ],
+    proposedErrorType: 'reading_error',
+    proposedConceptTag: 'korean-reading',
+  }),
+  scenario({
+    id: 'teacher-kor-grammar-01',
+    problemId: 'kor-grammar-01',
+    answer: '주어',
+    reasoning: '무엇을 좋아하는 사람이 주인공이라서 주어라고 생각했어요.',
+    replies: [
+      '무엇을에 해당하는 성분을 묻는 문제예요.',
+      '좋아하는 사람이 주어라고 생각했어요.',
+      '목적어라는 말을 생각하지 못했어요.',
+    ],
+    proposedErrorType: 'concept_gap',
+    proposedConceptTag: 'korean-sentence',
+  }),
+  scenario({
+    id: 'teacher-kor-spell-02',
+    problemId: 'kor-spell-02',
+    answer: '몇일',
+    reasoning: '며칠보다 몇일이 소리 나는 대로라서 맞다고 생각했어요.',
+    replies: [
+      '며칠과 몇일 중 바른 표기를 고르는 문제예요.',
+      '소리 나는 대로 몇일이라고 썼어요.',
+      '며칠이 바른 표기라는 걸 몰랐어요.',
+    ],
+    proposedErrorType: 'concept_gap',
+    proposedConceptTag: 'korean-spelling',
+  }),
+  scenario({
+    id: 'teacher-soc-civics-01',
+    problemId: 'soc-civics-01',
+    answer: '돈을 벌기 위해서만 있다',
+    reasoning: '공공 기관은 돈을 버는 곳이라고 생각했어요.',
+    replies: [
+      '자료에서 공공 기관의 역할을 묻는 문제예요.',
+      '공공 기관은 돈을 버는 곳이라고 생각했어요.',
+      '누구나 함께 이용한다는 걸 놓쳤어요.',
+    ],
+    proposedErrorType: 'concept_gap',
+    proposedConceptTag: 'social-civics',
+  }),
+  scenario({
+    id: 'teacher-soc-map-01',
+    problemId: 'soc-map-01',
+    answer: '남쪽',
+    reasoning: '방위표 화살표가 아래를 가리키는 것처럼 보여서 남쪽이라고 했어요.',
+    replies: [
+      '자료에서 화살표가 가리키는 방향을 묻는 문제예요.',
+      '화살표가 아래쪽이라 남쪽이라고 생각했어요.',
+      '방위표의 화살표는 북쪽을 가리킨다는 걸 놓쳤어요.',
+    ],
+    proposedErrorType: 'concept_gap',
+    proposedConceptTag: 'social-geography',
+  }),
+  scenario({
+    id: 'teacher-soc-scale-01',
+    problemId: 'soc-scale-01',
+    answer: '100m',
+    reasoning: '1cm가 100m니까 2cm도 100m라고 생각했어요.',
+    replies: [
+      '지도에서 실제 거리를 구하는 문제예요.',
+      '1cm가 100m니까 2cm도 100m라고 생각했어요.',
+      '2cm는 2배라는 걸 놓쳤어요.',
+    ],
+    proposedErrorType: 'concept_gap',
+    proposedConceptTag: 'social-geography',
+  }),
+  scenario({
+    id: 'teacher-soc-economy-01',
+    problemId: 'soc-economy-01',
+    answer: '먼저 모두 쓴다',
+    reasoning: '용돈은 받으면 바로 쓰는 게 계획이라고 생각했어요.',
+    replies: [
+      '용돈을 계획적으로 쓰는 방법을 묻는 문제예요.',
+      '받은 돈을 먼저 다 쓰는 게 좋다고 생각했어요.',
+      '필요한 것과 원하는 것을 나누어야 한다는 걸 놓쳤어요.',
+    ],
+    proposedErrorType: 'concept_gap',
+    proposedConceptTag: 'social-economy',
+  }),
+  scenario({
+    id: 'teacher-soc-history-01',
+    problemId: 'soc-history-01',
+    answer: '전쟁에서 이기도록',
+    reasoning: '세종대왕이 전쟁을 위해 훈민정음을 만들었다고 생각했어요.',
+    replies: [
+      '훈민정음을 만든 까닭을 묻는 문제예요.',
+      '전쟁에서 이기려고 만들었다고 생각했어요.',
+      '백성을 위한 글자라는 걸 놓쳤어요.',
+    ],
+    proposedErrorType: 'concept_gap',
+    proposedConceptTag: 'social-history',
+  }),
+  scenario({
+    id: 'teacher-soc-data-01',
+    problemId: 'soc-data-01',
+    answer: '봄',
+    reasoning: '봄이 8명이라 가장 많다고 생각했어요.',
+    replies: [
+      '자료에서 가장 많은 계절을 찾는 문제예요.',
+      '봄이 8명이라 가장 많다고 생각했어요.',
+      '가을이 10명이라는 걸 놓쳤어요.',
+    ],
+    proposedErrorType: 'concept_gap',
+    proposedConceptTag: 'social-data',
+  }),
+  scenario({
+    id: 'teacher-soc-civics-02',
+    problemId: 'soc-civics-02',
+    answer: '힘센 사람이 정한다',
+    reasoning: '회의에서 결정을 빨리 하려면 힘센 사람이 정하는 게 좋다고 생각했어요.',
+    replies: [
+      '자료에서 민주적인 의사 결정 방법을 묻는 문제예요.',
+      '힘센 사람이 정하면 빠를 것 같아요.',
+      '모두의 의견을 듣고 투표한다는 걸 놓쳤어요.',
+    ],
+    proposedErrorType: 'concept_gap',
+    proposedConceptTag: 'social-civics',
+  }),
+  scenario({
+    id: 'teacher-soc-history-02',
+    problemId: 'soc-history-02',
+    answer: '모두 농사만 지었다',
+    reasoning: '산업 혁명도 농사와 관련된 변화라고 생각했어요.',
+    replies: [
+      '산업 혁명의 변화를 묻는 문제예요.',
+      '농사가 더 중요해졌다고 생각했어요.',
+      '기계를 사용하는 공장이 늘었다는 걸 놓쳤어요.',
+    ],
+    proposedErrorType: 'concept_gap',
+    proposedConceptTag: 'social-history',
+  }),
+  scenario({
+    id: 'teacher-soc-climate-01',
+    problemId: 'soc-climate-01',
+    answer: '일 년 내내 춥다',
+    reasoning: '적도는 지구 위쪽에 있어서 추울 것이라고 생각했어요.',
+    replies: [
+      '적도에 가까운 나라의 기후를 묻는 문제예요.',
+      '적도가 위쪽이라 추울 것 같아요.',
+      '적도 근처는 일 년 내내 덥다는 걸 놓쳤어요.',
+    ],
+    proposedErrorType: 'concept_gap',
+    proposedConceptTag: 'social-geography',
+  }),
+  scenario({
+    id: 'teacher-soc-trade-01',
+    problemId: 'soc-trade-01',
+    answer: '우리 동네에서만 산다',
+    reasoning: '무역도 우리 동네에서 하는 거래라고 생각했어요.',
+    replies: [
+      '무역의 예를 고르는 문제예요.',
+      '무역도 동네에서 하는 거래라고 생각했어요.',
+      '나라 사이 거래라는 걸 놓쳤어요.',
+    ],
+    proposedErrorType: 'concept_gap',
+    proposedConceptTag: 'social-economy',
+  }),
+];

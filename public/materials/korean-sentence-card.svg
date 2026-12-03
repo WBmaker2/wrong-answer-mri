@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" role="img" aria-labelledby="title desc">
+  <title id="title">문장 카드</title>
+  <desc id="desc">동수가 맛있는 사과를 먹었다는 문장에서 맛있는에 밑줄이 그어져 있습니다.</desc>
+  <rect width="800" height="450" fill="#fbf4ea"/>
+  <rect x="60" y="95" width="680" height="260" rx="26" fill="#ffffff" stroke="#e2c9a8" stroke-width="4"/>
+  <rect x="60" y="95" width="16" height="260" rx="8" fill="#d9985f"/>
+  <text x="400" y="215" text-anchor="middle" font-family="sans-serif" font-size="46" font-weight="700" fill="#3c3128">동수가 맛있는 사과를 먹었다.</text>
+  <line x1="250" y1="238" x2="392" y2="238" stroke="#d05b4a" stroke-width="7" stroke-linecap="round"/>
+  <text x="400" y="312" text-anchor="middle" font-family="sans-serif" font-size="24" fill="#8a6a50">밑줄 친 ‘맛있는’은 어떤 역할을 할까요?</text>
+  <circle cx="145" cy="65" r="18" fill="#f1c95b"/>
+  <circle cx="190" cy="65" r="12" fill="#a9c9a1"/>
+  <circle cx="225" cy="65" r="8" fill="#d9985f"/>
+</svg>

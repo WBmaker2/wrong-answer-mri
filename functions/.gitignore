@@ -1,0 +1,8 @@
+node_modules/
+lib/
+*.log
+src/generated/
+.env
+.env.*
+!.env.example
+.DS_Store

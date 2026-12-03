@@ -1,0 +1,322 @@
+import { useState, type FormEvent } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import type { Classroom, Grade } from '../../../shared/contracts';
+import { api } from '../../lib/api';
+import { useAuth } from '../../lib/auth';
+import { formatDate, useApiQuery, useDocumentTitle } from '../../lib/utils';
+import { Icon } from '../../components/Icon';
+import { Button, buttonClass } from '../../components/ui/Button';
+import { PageHeader, useTeacherData } from '../../components/ui/Shell';
+import { UpdateLogButton } from '../../components/ui/UpdateLogButton';
+import { useToast } from '../../components/ui/Toast';
+
+export default function TeacherSettings() {
+  useDocumentTitle('설정');
+  const { data, reload } = useTeacherData();
+  const { data: health } = useApiQuery<{ ok: boolean; aiMode: 'ai' | 'rules'; model: string }>(
+    '/health',
+  );
+  const { showToast } = useToast();
+  const { logout } = useAuth();
+  const navigate = useNavigate();
+  const [className, setClassName] = useState('');
+  const [classGrade, setClassGrade] = useState<Grade>(5);
+  const [creating, setCreating] = useState(false);
+
+  const sampleCount = data.sessions.filter((session) => session.isSample).length;
+
+  async function handleCreateClass(event: FormEvent) {
+    event.preventDefault();
+    if (className.trim().length < 2) {
+      showToast('학급 이름을 2자 이상 입력해 주세요.', 'error');
+      return;
+    }
+    setCreating(true);
+    try {
+      const response = await api<{ classroom: Classroom }>('/teacher/classrooms', {
+        method: 'POST',
+        body: { name: className.trim(), grade: classGrade },
+      });
+      showToast(`학급을 만들었어요. 코드는 ${response.classroom.code}예요.`, 'success');
+      setClassName('');
+      reload();
+    } catch (caught) {
+      showToast(caught instanceof Error ? caught.message : '학급을 만들지 못했어요.', 'error');
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function copyCode(code: string) {
+    try {
+      await navigator.clipboard.writeText(code);
+      showToast(`${code} 코드를 복사했어요.`, 'success');
+    } catch {
+      showToast('복사하지 못했어요. 코드를 직접 알려주세요.', 'error');
+    }
+  }
+
+  return (
+    <div className="container page teacher-settings">
+      <PageHeader
+        eyebrow="연구소 설정"
+        title="학급과 AI 사용을 관리해요."
+        description="학급 코드, AI 연결 상태, 보존 기간을 확인해요. 학생에게는 별명과 학급 코드만 필요해요."
+        actions={
+          <Link to="/teacher" className={buttonClass({ variant: 'ghost', size: 'sm' })}>
+            대시보드
+          </Link>
+        }
+      />
+
+      <div className="settings-grid">
+        <div className="settings-main">
+          <section className="panel panel--paper settings-section">
+            <div className="panel__head">
+              <div>
+                <span className="eyebrow">학급</span>
+                <h2>우리 반 연구소</h2>
+              </div>
+              <span className="panel__hint">{data.classrooms.length}개 학급</span>
+            </div>
+            <ul className="settings-classes">
+              {data.classrooms.map((classroom) => {
+                const studentCount = data.students.filter(
+                  (student) => student.classroomCode === classroom.code,
+                ).length;
+                return (
+                  <li key={classroom.code} className="settings-class">
+                    <div className="settings-class__main">
+                      <strong>{classroom.name}</strong>
+                      <span className="mono">{classroom.code}</span>
+                      <span className="settings-class__meta">
+                        {classroom.grade}학년 · 학생 {studentCount}명
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className={buttonClass({ variant: 'quiet', size: 'sm' })}
+                      onClick={() => copyCode(classroom.code)}
+                    >
+                      <Icon name="copy" size={14} />
+                      코드 복사
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+
+            <form className="settings-create-class" onSubmit={handleCreateClass}>
+              <span className="mono-label">새 학급 만들기</span>
+              <div className="settings-create-class__row">
+                <input
+                  className="input"
+                  value={className}
+                  onChange={(event) => setClassName(event.target.value)}
+                  placeholder="예: 5학년 3반"
+                  maxLength={24}
+                  aria-label="새 학급 이름"
+                />
+                <select
+                  className="input"
+                  value={classGrade}
+                  onChange={(event) => setClassGrade(Number(event.target.value) as Grade)}
+                  aria-label="새 학급 학년"
+                >
+                  <option value={3}>3학년</option>
+                  <option value={4}>4학년</option>
+                  <option value={5}>5학년</option>
+                  <option value={6}>6학년</option>
+                </select>
+                <Button type="submit" pulse loading={creating} icon="plus">
+                  학급 만들기
+                </Button>
+              </div>
+              <p className="settings-create-class__hint">
+                학급을 만들면 입장 코드가 자동으로 생겨요. 학생에게 코드와 별명만 알려주세요.
+              </p>
+            </form>
+          </section>
+
+          <section className="panel panel--paper settings-section">
+            <div className="panel__head">
+              <div>
+                <span className="eyebrow">AI</span>
+                <h2>진단 방식과 사용량</h2>
+              </div>
+              <span className={`ai-mode-chip ai-mode-chip--${health?.aiMode ?? data.aiMode}`}>
+                <Icon name={health?.aiMode === 'ai' ? 'spark' : 'shield'} size={14} />
+                {health?.aiMode === 'ai' ? 'AI 연결됨' : '규칙 기반'}
+              </span>
+            </div>
+            <div className="settings-ai-status">
+              <div>
+                <span className="mono-label">모델</span>
+                <strong>{health?.model ?? '확인 중'}</strong>
+              </div>
+              <div>
+                <span className="mono-label">현재 진단</span>
+                <strong>
+                  {health?.aiMode === 'ai'
+                    ? 'AI 질문 + 규칙 기반 폴백'
+                    : '규칙 기반 진단 + 완전한 리포트'}
+                </strong>
+              </div>
+            </div>
+            <p className="settings-ai-note">
+              {health?.aiMode === 'ai'
+                ? 'AI가 질문과 진단을 다듬고, 실패하면 규칙 기반 진단으로 자동 전환해요. 정답을 먼저 말하지 않도록 서버에서 검사해요.'
+                : 'AI 키가 연결되지 않아도 스캔·리포트·재검사는 모두 동작해요. 현재는 문제별 답안 키와 규칙으로 진단해요.'}
+            </p>
+            <Link
+              to="/teacher/pilot"
+              className={buttonClass({ variant: 'secondary', size: 'sm' })}
+            >
+              과목별 일치율·지연 보기
+              <Icon name="arrow-right" size={15} />
+            </Link>
+            <div className="settings-usage">
+              <div className="settings-usage__head">
+                <span className="mono-label">최근 AI 사용량</span>
+                <span>호출 {data.aiUsage.reduce((sum, row) => sum + row.calls, 0)}회</span>
+              </div>
+              {data.aiUsage.length === 0 ? (
+                <p className="muted">아직 AI 호출 기록이 없어요.</p>
+              ) : (
+                <table className="settings-usage__table">
+                  <thead>
+                    <tr>
+                      <th scope="col">날짜</th>
+                      <th scope="col">호출</th>
+                      <th scope="col">입력 토큰</th>
+                      <th scope="col">출력 토큰</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.aiUsage.map((row) => (
+                      <tr key={row.date}>
+                        <td>{formatDate(`${row.date}T00:00:00`)}</td>
+                        <td className="mono">{row.calls}</td>
+                        <td className="mono">{row.inputTokens.toLocaleString()}</td>
+                        <td className="mono">{row.outputTokens.toLocaleString()}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </section>
+
+          <section className="panel panel--paper settings-section">
+            <div className="panel__head">
+              <div>
+                <span className="eyebrow">보존과 개인정보</span>
+                <h2>데이터 보존</h2>
+              </div>
+            </div>
+            <div className="settings-retention">
+              <div>
+                <span className="mono-label">기본 보존</span>
+                <strong>30일</strong>
+                <p>스캔 대화와 MRI 리포트는 파일럿 기본값으로 30일 보존해요.</p>
+              </div>
+              <div>
+                <span className="mono-label">즉시 삭제</span>
+                <strong>교사</strong>
+                <p>스캔 상세에서 학생 기록과 리포트를 바로 삭제할 수 있어요.</p>
+              </div>
+            </div>
+            <div className="settings-privacy-list">
+              <p>
+                <Icon name="check" size={14} />
+                학생은 별명과 익명 UID만 사용해요.
+              </p>
+              <p>
+                <Icon name="check" size={14} />
+                답안 키는 학생 화면에 직접 공개되지 않아요.
+              </p>
+              <p>
+                <Icon name="check" size={14} />
+                AI 프롬프트에는 실명 대신 별명만 넣어요.
+              </p>
+              <p>
+                <Icon name="check" size={14} />
+                ‘MRI’는 생각 스캔 비유이며 의료 진단이 아니에요.
+              </p>
+            </div>
+            <Link to="/teacher/scans" className={buttonClass({ variant: 'secondary', size: 'sm' })}>
+              스캔 기록 관리
+              <Icon name="arrow-right" size={15} />
+            </Link>
+          </section>
+        </div>
+
+        <aside className="settings-side">
+          <section className="panel panel--paper settings-account">
+            <div className="panel__head">
+              <div>
+                <span className="eyebrow">계정</span>
+                <h2>교사 계정</h2>
+              </div>
+              {data.teacher.isDemo ? <span className="sample-chip">체험용</span> : null}
+            </div>
+            <div className="settings-account__identity">
+              <span className="settings-account__avatar">{data.teacher.name.slice(0, 1)}</span>
+              <div>
+                <strong>{data.teacher.name} 선생님</strong>
+                <span>{data.teacher.email}</span>
+              </div>
+            </div>
+            <p className="settings-account__note">
+              체험용 교사실이에요. 배포 환경에서는 학교 Google 계정과 교사 허용 목록으로
+              연결할 수 있어요.
+            </p>
+            <Button
+              variant="secondary"
+              size="sm"
+              full
+              icon="logout"
+              onClick={() => {
+                logout();
+                navigate('/login');
+              }}
+            >
+              로그아웃
+            </Button>
+          </section>
+
+          <section className="panel panel--paper settings-updatelog">
+            <span className="mono-label">앱 기록</span>
+            <h2>업데이트 내역</h2>
+            <p>앱이 만들어진 날부터 지금까지의 변경 사항을 날짜별로 볼 수 있어요.</p>
+            <UpdateLogButton size="md" />
+          </section>
+
+          <section className="settings-demo">
+            <span className="settings-demo__icon">
+              <Icon name="info" size={18} />
+            </span>
+            <div>
+              <strong>체험용 예시 {sampleCount}건</strong>
+              <p>
+                대시보드와 스캔 목록에 ‘체험 예시’로 표시돼요. 실제 학생 기록과 함께
+                보면서 화면을 익힐 수 있어요.
+              </p>
+            </div>
+          </section>
+
+          <section className="settings-help">
+            <span className="mono-label">도움말</span>
+            <h2>처음이라면</h2>
+            <ol>
+              <li>문제 은행에서 문제를 학급에 배정해요.</li>
+              <li>학생에게 학급 코드와 별명을 알려줘요.</li>
+              <li>스캔이 끝나면 AI 라벨과 근거를 확인해요.</li>
+              <li>필요하면 라벨을 수정하고 메모를 남겨요.</li>
+            </ol>
+          </section>
+        </aside>
+      </div>
+    </div>
+  );
+}

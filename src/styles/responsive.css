@@ -1,0 +1,1460 @@
+/* ==========================================================================
+   Bottom navigation (mobile)
+   ========================================================================== */
+.bottom-nav {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 70;
+  display: none;
+  justify-content: space-around;
+  padding: 5px 8px calc(5px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: rgba(255, 253, 248, 0.96);
+  backdrop-filter: blur(14px);
+}
+
+.bottom-nav__link {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 62px;
+  padding: 5px 8px;
+  border-radius: 10px;
+  color: var(--ink-faint);
+  font-size: 0.6rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.bottom-nav__link.is-active {
+  background: var(--cyan-tint);
+  color: var(--cyan-deep);
+}
+
+/* ==========================================================================
+   Large tablet / small desktop
+   ========================================================================== */
+@media (max-width: 1120px) {
+  .container {
+    width: min(var(--container), calc(100% - 44px));
+  }
+
+  .dashboard-grid > *,
+  .dashboard-lower > *,
+  .student-record-grid > *,
+  .settings-grid > *,
+  .detail-layout > *,
+  .editor-layout > *,
+  .teacher-grid > *,
+  .intake-layout > *,
+  .retest-layout > *,
+  .student-home__grid > * {
+    min-width: 0;
+  }
+
+  .app-header__context {
+    display: none;
+  }
+
+  .metric-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .classflow {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: 22px;
+  }
+
+  .badge-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1020px) {
+  .app-nav {
+    display: none;
+  }
+
+  .bottom-nav {
+    display: flex;
+  }
+
+  .app-main {
+    padding-bottom: 74px;
+  }
+
+  .app-footer {
+    padding-bottom: 76px;
+  }
+
+  .app-shell--focus .app-main {
+    padding-bottom: 0;
+  }
+
+  .app-shell--focus .app-footer {
+    padding-bottom: 22px;
+  }
+
+  .toast-stack {
+    bottom: 78px;
+  }
+
+  .editor-actions {
+    bottom: 62px;
+  }
+
+  .hero__inner,
+  .student-hero,
+  .join-layout,
+  .teacher-login-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .hero__inner {
+    gap: 44px;
+  }
+
+  .hero__art {
+    max-width: 560px;
+    width: 100%;
+    margin-inline: auto;
+  }
+
+  .student-hero__art {
+    min-height: 210px;
+  }
+
+  .flow-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .layer-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .section-head--row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 24px;
+  }
+
+  .report-principles {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .teacher-grid,
+  .principles-card,
+  .dashboard-grid,
+  .dashboard-lower,
+  .student-home__grid,
+  .intake-layout,
+  .retest-layout,
+  .editor-layout,
+  .detail-layout,
+  .settings-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .editor-side,
+  .intake-side,
+  .retest-side,
+  .detail-side {
+    position: static;
+  }
+
+  .editor-side {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+
+  .editor-preview {
+    grid-column: 1 / -1;
+  }
+
+  .principles-card {
+    gap: 28px;
+    padding: 34px;
+  }
+
+  .classflow {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .history-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .history-stats__stamp {
+    display: none;
+  }
+
+  .scan-console {
+    grid-template-columns: 1fr;
+  }
+
+  .scan-mobile-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 3px;
+    margin-bottom: 8px;
+    padding: 3px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--paper-3);
+  }
+
+  .scan-mobile-tabs__btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-height: 38px;
+    border-radius: 999px;
+    color: var(--ink-soft);
+    font-size: 0.72rem;
+    font-weight: 600;
+  }
+
+  .scan-mobile-tabs__btn.is-active {
+    background: var(--scan);
+    color: #fff;
+  }
+
+  .scan-console__problem.is-hidden-mobile,
+  .scan-console__omi.is-hidden-mobile {
+    display: none;
+  }
+
+  .scan-transcript.scan-transcript--mobile-preview {
+    display: block;
+  }
+
+  .scan-console__omi {
+    min-height: 560px;
+  }
+
+  .editor-actions {
+    left: 0;
+  }
+
+  .detail-side {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+
+  .detail-diagnosis,
+  .detail-override {
+    grid-column: span 1;
+  }
+
+  .detail-answer-key,
+  .detail-retest,
+  .detail-danger {
+    grid-column: 1 / -1;
+  }
+
+  .settings-side {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+
+  .settings-updatelog,
+  .settings-demo,
+  .settings-help {
+    grid-column: span 1;
+  }
+
+  .student-record-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ==========================================================================
+   Tablet
+   ========================================================================== */
+@media (max-width: 860px) {
+  .container {
+    width: calc(100% - 36px);
+  }
+
+  .site-nav {
+    display: none;
+  }
+
+  .hero {
+    padding: 52px 0 68px;
+  }
+
+  .hero__title {
+    font-size: clamp(2.4rem, 7vw, 3.4rem);
+  }
+
+  .hero__lede {
+    font-size: 0.94rem;
+  }
+
+  .hero__facts {
+    gap: 26px;
+  }
+
+  .section {
+    padding: 64px 0;
+  }
+
+  .section--principles {
+    padding-top: 24px;
+  }
+
+  .section--cta {
+    padding: 24px 0 72px;
+  }
+
+  .section-head h2 {
+    font-size: clamp(1.8rem, 5vw, 2.4rem);
+  }
+
+  .report-principles {
+    grid-template-columns: 1fr;
+  }
+
+  .flow-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .teacher-tools .btn {
+    width: 100%;
+  }
+
+  .principles-columns {
+    grid-template-columns: 1fr;
+  }
+
+  .classflow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cta-panel {
+    padding: 34px;
+  }
+
+  .cta-panel__omi {
+    display: none;
+  }
+
+  .site-footer__grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 32px;
+  }
+
+  .site-footer__brand {
+    grid-column: 1 / -1;
+  }
+
+  .page-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 16px;
+  }
+
+  .page-header__actions {
+    justify-content: flex-start;
+  }
+
+  .metric-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .badge-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .student-stats {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .student-stats__link {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+    padding: 6px 10px;
+  }
+
+  .student-stat {
+    border-right: 0;
+    border-bottom: 1px dashed var(--line);
+  }
+
+  .student-stat:nth-child(2) {
+    border-bottom: 0;
+  }
+
+  .student-stat:nth-child(3) {
+    border-bottom: 0;
+  }
+
+  .home-flow-strip ol {
+    grid-template-columns: 1fr;
+    padding-right: 0;
+    gap: 12px;
+  }
+
+  .home-flow-strip__stamp {
+    display: none;
+  }
+
+  .problem-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .retest-side {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+
+  .retest-rx {
+    grid-column: 1 / -1;
+  }
+
+  .retest-side__links {
+    grid-column: 1 / -1;
+  }
+
+  .mri-report__header {
+    flex-wrap: wrap;
+    gap: 10px 16px;
+  }
+
+  .mri-report__meta {
+    order: 3;
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .mri-report__stamp {
+    margin-left: auto;
+  }
+
+  .mri-report__intro {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .mri-report__intro-badges {
+    justify-content: flex-start;
+  }
+
+  .report-surface {
+    grid-template-columns: 1fr;
+  }
+
+  .cause-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .record-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .mri-report__footer {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  .mri-report__confidence {
+    text-align: left;
+  }
+
+  .report-page__head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .report-actions {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .report-actions__buttons {
+    width: 100%;
+  }
+
+  .report-actions__buttons .btn {
+    flex: 1;
+  }
+
+  .history-row {
+    grid-template-columns: 1fr auto;
+  }
+
+  .history-row__case,
+  .history-row__types {
+    display: none;
+  }
+
+  .history-row__arrow {
+    display: inline-flex;
+  }
+
+  .detail-head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .detail-head__actions {
+    margin-top: 2px;
+  }
+
+  .detail-side {
+    display: flex;
+  }
+
+  .admin-problem {
+    grid-template-columns: 26px 1fr;
+  }
+
+  .admin-problem__actions {
+    grid-column: 2;
+    justify-content: flex-start;
+    max-width: none;
+    padding-top: 3px;
+  }
+
+  .editor-side {
+    display: flex;
+  }
+
+  .settings-side {
+    display: flex;
+  }
+
+  .scans-alert {
+    flex-wrap: wrap;
+  }
+
+  .scans-alert .btn {
+    margin-left: 0;
+  }
+
+  .join-side__omi .omi {
+    width: 110px;
+    height: 110px;
+  }
+
+  .teacher-feature-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .student-record-head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+/* ==========================================================================
+   Mobile
+   ========================================================================== */
+@media (max-width: 700px) {
+  .container {
+    width: calc(100% - 28px);
+  }
+
+  .site-header__inner {
+    min-height: 66px;
+    gap: 12px;
+  }
+
+  .site-header__teacher {
+    display: none;
+  }
+
+  .site-header__actions .btn--sm {
+    padding: 0 12px;
+    font-size: 0.72rem;
+  }
+
+  .logo__sub {
+    display: none;
+  }
+
+  .logo__title {
+    font-size: 1.12rem;
+  }
+
+  .hero {
+    padding: 42px 0 58px;
+  }
+
+  .hero__title {
+    font-size: clamp(2.15rem, 8.5vw, 2.9rem);
+  }
+
+  .hero__lede br {
+    display: none;
+  }
+
+  .hero__actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .hero__actions .btn {
+    width: 100%;
+  }
+
+  .trust-list {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .hero__facts {
+    flex-wrap: wrap;
+    gap: 18px 26px;
+    margin-top: 28px;
+  }
+
+  .hero__art {
+    padding-left: 8px;
+  }
+
+  .hero-scan {
+    transform: none;
+  }
+
+  .hero-scan__omi {
+    display: none;
+  }
+
+  .hero-scan__stamp {
+    top: auto;
+    right: auto;
+    bottom: -20px;
+    left: -12px;
+    transform: rotate(-8deg) scale(0.86);
+    transform-origin: bottom left;
+  }
+
+  .hero-chip {
+    display: none;
+  }
+
+  .hero-scan__caption {
+    bottom: -24px;
+    font-size: 0.5rem;
+  }
+
+  .section {
+    padding: 52px 0;
+  }
+
+  .section-head h2 {
+    font-size: clamp(1.7rem, 7vw, 2.1rem);
+  }
+
+  .section-head > p {
+    font-size: 0.88rem;
+  }
+
+  .layer-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .layer-grid__note {
+    grid-column: auto;
+  }
+
+  .layer-grid__note span {
+    display: none;
+  }
+
+  .teacher-heatmap {
+    padding: 16px;
+  }
+
+  .teacher-heatmap__head {
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .principles-card {
+    padding: 24px;
+  }
+
+  .principles-card__intro h2 {
+    font-size: clamp(1.7rem, 7vw, 2.2rem);
+  }
+
+  .classflow {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .classflow__item {
+    padding: 14px 0;
+    border-top: 0;
+    border-left: 2px solid var(--line);
+    padding-left: 14px;
+  }
+
+  .classflow__item:first-child {
+    border-top: 0;
+  }
+
+  .cta-panel {
+    padding: 26px;
+    min-height: 260px;
+  }
+
+  .cta-panel__actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .cta-panel__actions .btn {
+    width: 100%;
+  }
+
+  .site-footer {
+    padding-top: 44px;
+  }
+
+  .site-footer__grid {
+    grid-template-columns: 1fr;
+    gap: 26px;
+  }
+
+  .site-footer__brand {
+    grid-column: auto;
+  }
+
+  .site-footer__bottom {
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .page {
+    padding-top: 20px;
+    padding-bottom: 52px;
+  }
+
+  .page-header h1 {
+    font-size: clamp(1.7rem, 6.5vw, 2.1rem);
+  }
+
+  .panel {
+    padding: 18px;
+  }
+
+  .join-card,
+  .login-card,
+  .teacher-login-side {
+    padding: 22px;
+  }
+
+  .join-card__head h1,
+  .login-card__head h1 {
+    font-size: clamp(1.6rem, 6.5vw, 2rem);
+  }
+
+  .join-side__omi {
+    padding: 16px;
+  }
+
+  .student-hero {
+    padding: 22px;
+  }
+
+  .student-hero__copy h1 {
+    font-size: clamp(1.6rem, 6.8vw, 2.1rem);
+  }
+
+  .student-hero__art {
+    min-height: 0;
+    margin-top: 4px;
+  }
+
+  .student-hero__omi {
+    flex-direction: column;
+  }
+
+  .student-hero__bubble {
+    position: static;
+    max-width: 100%;
+    margin-top: 4px;
+    border-radius: 12px;
+  }
+
+  .student-hero__case {
+    display: none;
+  }
+
+  .student-hero__facts {
+    gap: 10px 16px;
+  }
+
+  .active-scan__body .omi {
+    display: none;
+  }
+
+  .active-scan__actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .active-scan__actions .btn {
+    width: 100%;
+  }
+
+  .student-stats {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .student-stat {
+    border-bottom: 1px dashed var(--line);
+    padding: 8px;
+  }
+
+  .student-stat:nth-child(2),
+  .student-stat:nth-child(3) {
+    border-bottom: 1px dashed var(--line);
+  }
+
+  .student-stat:last-of-type {
+    border-bottom: 0;
+  }
+
+  .student-stats__link {
+    justify-content: flex-start;
+  }
+
+  .home-flow-strip {
+    padding: 18px;
+  }
+
+  .home-flow-strip__stamp {
+    display: none;
+  }
+
+  .problem-toolbar {
+    align-items: stretch;
+  }
+
+  .problem-toolbar__search {
+    min-width: 100%;
+  }
+
+  .problem-toolbar__filters {
+    flex-wrap: wrap;
+  }
+
+  .problem-results {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .problem-results__hint {
+    display: none;
+  }
+
+  .problem-card {
+    padding: 15px;
+  }
+
+  .problem-card__foot {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .problem-card__foot .btn {
+    width: 100%;
+  }
+
+  .intake-head__title h1 {
+    font-size: clamp(1.6rem, 6.5vw, 2rem);
+  }
+
+  .intake-form {
+    padding: 18px;
+  }
+
+  .choice-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .intake-submit {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .intake-submit .btn {
+    width: 100%;
+  }
+
+  .scan-side-panel {
+    padding: 16px;
+  }
+
+  .scan-side-panel__omi .omi {
+    width: 96px;
+    height: 96px;
+  }
+
+  .scan-topbar__hint {
+    display: none;
+  }
+
+  .scan-progress {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .scan-progress__hint {
+    display: none;
+  }
+
+  .scan-console__omi {
+    min-height: 500px;
+    padding: 13px;
+  }
+
+  .omi-panel__avatar {
+    width: 48px;
+  }
+
+  .omi-panel__identity strong {
+    font-size: 1rem;
+  }
+
+  .scan-transcript {
+    max-height: 42vh;
+  }
+
+  .scan-bubble-wrap {
+    max-width: 88%;
+  }
+
+  .scan-finish-banner {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .scan-finish-banner .btn {
+    width: 100%;
+  }
+
+  .scan-reply__actions {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 7px;
+  }
+
+  .scan-reply__actions .btn {
+    width: 100%;
+  }
+
+  .scan-console__footer {
+    flex-wrap: wrap;
+  }
+
+  .scan-state-card {
+    padding: 24px;
+  }
+
+  .scan-state-card h1 {
+    font-size: clamp(1.55rem, 6vw, 1.9rem);
+  }
+
+  .report-topbar__date {
+    display: none;
+  }
+
+  .report-page__head h1 {
+    flex-wrap: wrap;
+  }
+
+  .report-page__actions {
+    width: 100%;
+  }
+
+  .report-page__actions .btn {
+    flex: 1;
+  }
+
+  .mri-report__header {
+    padding: 14px 16px;
+  }
+
+  .mri-report__intro {
+    padding: 16px;
+  }
+
+  .mri-report__intro h2 {
+    font-size: 1.25rem;
+  }
+
+  .mri-report__toolbar {
+    padding: 6px 12px 0;
+  }
+
+  .mri-report__layers {
+    padding: 8px 10px 12px;
+  }
+
+  .layer-card__body {
+    padding: 10px 12px 13px;
+  }
+
+  .layer-card__title {
+    font-size: 0.75rem;
+  }
+
+  .mri-report__footer {
+    padding: 11px 16px;
+  }
+
+  .report-actions__recovered,
+  .report-actions__pending {
+    align-items: flex-start;
+  }
+
+  .report-actions__buttons {
+    flex-direction: column;
+  }
+
+  .report-actions__buttons .btn {
+    width: 100%;
+  }
+
+  .retest-topbar__attempt {
+    display: none;
+  }
+
+  .retest-form__actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .retest-form__actions .btn {
+    width: 100%;
+  }
+
+  .retest-side {
+    display: flex;
+  }
+
+  .retest-attempts li {
+    grid-template-columns: 18px 1fr auto;
+  }
+
+  .retest-attempts__time {
+    display: none;
+  }
+
+  .history-section__head {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .history-row {
+    padding: 11px;
+  }
+
+  .history-row__top strong {
+    font-size: 0.78rem;
+  }
+
+  .badge-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .history-stat {
+    padding: 10px;
+  }
+
+  .dashboard-note-row__updated {
+    display: none;
+  }
+
+  .dashboard-heatmap,
+  .dashboard-scans,
+  .dashboard-errors {
+    padding: 16px;
+  }
+
+  .dashboard-next,
+  .dashboard-classes,
+  .dashboard-students {
+    padding: 15px;
+  }
+
+  .error-bar {
+    grid-template-columns: 100px 1fr 30px;
+    gap: 8px;
+  }
+
+  .bank-summary {
+    gap: 10px;
+  }
+
+  .bank-summary__note {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .bank-toolbar__search {
+    min-width: 100%;
+  }
+
+  .admin-problem {
+    padding: 13px;
+  }
+
+  .admin-problem__actions {
+    gap: 3px;
+  }
+
+  .admin-problem__actions .btn {
+    padding: 0 10px;
+  }
+
+  .editor-topbar__hint {
+    display: none;
+  }
+
+  .editor-section {
+    padding: 18px;
+  }
+
+  .field-grid,
+  .field-grid--3 {
+    grid-template-columns: 1fr;
+  }
+
+  .editor-step {
+    grid-template-columns: 20px 1fr 28px;
+  }
+
+  .editor-step__concept {
+    grid-column: 2 / 3;
+    grid-row: 2;
+  }
+
+  .editor-step > .icon-btn {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .editor-repeat__card {
+    padding: 11px;
+  }
+
+  .editor-actions {
+    padding: 9px 12px;
+    gap: 8px;
+  }
+
+  .editor-actions__info {
+    display: none;
+  }
+
+  .editor-actions__buttons {
+    width: 100%;
+    gap: 5px;
+  }
+
+  .editor-actions__buttons .btn {
+    flex: 1;
+    padding: 0 12px;
+  }
+
+  .settings-create-class__row {
+    grid-template-columns: 1fr;
+  }
+
+  .settings-retention,
+  .settings-ai-status {
+    grid-template-columns: 1fr;
+  }
+
+  .detail-topbar__date {
+    display: none;
+  }
+
+  .detail-student p {
+    white-space: normal;
+  }
+
+  .detail-student__avatar {
+    width: 44px;
+    height: 44px;
+    font-size: 1.2rem;
+  }
+
+  .detail-transcript summary {
+    font-size: 0.7rem;
+  }
+
+  .teacher-turn {
+    grid-template-columns: 1fr auto;
+  }
+
+  .teacher-turn__role {
+    grid-column: 1 / -1;
+  }
+
+  .detail-answer-key__body {
+    padding: 12px;
+  }
+
+  .detail-diagnosis__grid {
+    grid-template-columns: 1fr;
+  }
+
+  .student-record-identity h1 {
+    font-size: 1.8rem;
+  }
+
+  .student-error-bar {
+    grid-template-columns: 100px 1fr 22px;
+  }
+
+  .scans-toolbar__search {
+    min-width: 100%;
+  }
+
+  .scans-toolbar__status {
+    width: 100%;
+  }
+
+  .scans-toolbar__select {
+    width: 100%;
+  }
+
+  .scans-toolbar__select select {
+    width: 100%;
+  }
+
+  .table-scroll-hint {
+    display: block;
+  }
+
+  .app-header__actions .font-toggle {
+    display: none;
+  }
+
+  .app-header__actions .user-chip {
+    display: none;
+  }
+
+  .class-select select {
+    max-width: 108px;
+    font-size: 0.68rem;
+  }
+
+  .bottom-nav__link {
+    min-width: 54px;
+    font-size: 0.56rem;
+  }
+
+  .dialog-backdrop {
+    padding: 14px;
+  }
+
+  .dialog {
+    max-height: calc(100vh - 28px);
+  }
+
+  .dialog__header {
+    padding: 16px 18px 13px;
+  }
+
+  .dialog__body {
+    padding: 18px;
+  }
+
+  .dialog__footer {
+    padding: 12px 18px;
+  }
+
+  .toast-stack {
+    right: 12px;
+    left: 12px;
+    bottom: 74px;
+    width: auto;
+  }
+
+  .app-footer__inner {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 8px;
+  }
+}
+
+@media (max-width: 480px) {
+  .hero-scan__stamp {
+    transform: rotate(7deg) scale(0.82);
+    transform-origin: top right;
+  }
+
+  .layer-grid__note {
+    flex-wrap: wrap;
+  }
+
+  .layer-grid__note .omi {
+    width: 70px;
+    height: 70px;
+  }
+
+  .history-stats {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .history-stat strong {
+    font-size: 1.3rem;
+  }
+
+  .history-row__meta span:nth-child(2) {
+    display: none;
+  }
+
+  .report-answer .mono {
+    font-size: 0.9rem;
+  }
+
+  .scan-progress__label {
+    font-size: 0.68rem;
+  }
+
+  .scan-progress__marker {
+    width: 26px;
+    height: 26px;
+  }
+
+  .scan-state-card {
+    padding: 18px;
+  }
+
+  .detail-diagnosis__labels {
+    font-size: 0.7rem;
+  }
+
+  .detail-head__actions {
+    flex-wrap: wrap;
+  }
+
+  .student-record-head__actions {
+    flex-wrap: wrap;
+  }
+
+  .settings-class {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .settings-class .btn {
+    align-self: flex-start;
+  }
+}
+
+/* ==========================================================================
+   Reduced motion
+   ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+
+  .btn-pulse::after {
+    display: none;
+  }
+
+  .omi--float {
+    animation: none;
+  }
+
+  .recovery-stamp--animate {
+    animation: none;
+  }
+}
+
+/* ==========================================================================
+   Print
+   ========================================================================== */
+@media print {
+  body {
+    background: #fff;
+    font-size: 10.5pt;
+  }
+
+  .site-header,
+  .site-footer,
+  .app-header,
+  .app-footer,
+  .bottom-nav,
+  .toast-stack,
+  .report-topbar,
+  .report-page__actions,
+  .report-actions,
+  .detail-topbar,
+  .detail-head__actions,
+  .editor-actions,
+  .dialog-backdrop,
+  .scan-mobile-tabs {
+    display: none !important;
+  }
+
+  .container {
+    width: 100%;
+    max-width: none;
+  }
+
+  .page,
+  .report-page {
+    padding: 0;
+  }
+
+  .mri-report {
+    border: 1px solid #ccc;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .mri-report__header {
+    background: #152238 !important;
+    color: #fff !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .layer-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .recovery-stamp {
+    color: #1f6b42 !important;
+  }
+
+  a[href]::after {
+    content: '';
+  }
+}

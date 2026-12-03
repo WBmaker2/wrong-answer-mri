@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" role="img" aria-labelledby="title desc">
+  <title id="title">도서관 이용 안내문</title>
+  <desc id="desc">도서관 운영 시간, 대출 권수, 반납 기한이 적힌 안내문입니다.</desc>
+  <rect width="800" height="450" fill="#eef3ea"/>
+  <rect x="110" y="35" width="580" height="380" rx="18" fill="#fffdf6" stroke="#b9c8b1" stroke-width="3"/>
+  <rect x="110" y="35" width="580" height="76" rx="18" fill="#5f8f5a"/>
+  <rect x="110" y="90" width="580" height="21" fill="#5f8f5a"/>
+  <text x="400" y="84" text-anchor="middle" font-family="sans-serif" font-size="32" font-weight="700" fill="#ffffff">도서관 이용 안내</text>
+  <g font-family="sans-serif" fill="#31402d">
+    <text x="165" y="170" font-size="24" font-weight="700">운영 시간</text>
+    <text x="165" y="210" font-size="24">오전 9시 ~ 오후 6시</text>
+    <line x1="165" y1="235" x2="635" y2="235" stroke="#d9e3d4" stroke-width="2"/>
+    <text x="165" y="280" font-size="24" font-weight="700">대출</text>
+    <text x="165" y="320" font-size="24">한 번에 3권까지</text>
+    <line x1="165" y1="345" x2="635" y2="345" stroke="#d9e3d4" stroke-width="2"/>
+    <text x="165" y="390" font-size="24" font-weight="700">반납</text>
+    <text x="360" y="390" font-size="24">2주 안에 반납해요</text>
+  </g>
+  <circle cx="640" cy="165" r="26" fill="#f1c95b"/>
+  <path d="M628 165h24M640 153v24" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
+</svg>

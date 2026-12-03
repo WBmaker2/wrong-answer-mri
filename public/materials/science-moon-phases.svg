@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" role="img" aria-labelledby="title desc">
+  <title id="title">지구 주위를 도는 달의 모양 변화</title>
+  <desc id="desc">가운데 지구가 있고 주위 네 곳에 초승달, 보름달, 그믐달, 반달 모양이 놓인 그림입니다.</desc>
+  <rect width="800" height="450" fill="#101a33"/>
+  <g fill="#ffffff" opacity="0.75">
+    <circle cx="80" cy="70" r="2"/><circle cx="180" cy="120" r="1.5"/><circle cx="300" cy="55" r="2"/>
+    <circle cx="500" cy="85" r="1.5"/><circle cx="650" cy="50" r="2"/><circle cx="740" cy="140" r="1.5"/>
+    <circle cx="110" cy="360" r="1.5"/><circle cx="690" cy="370" r="2"/>
+  </g>
+  <ellipse cx="400" cy="235" rx="255" ry="150" fill="none" stroke="#4b6596" stroke-width="2" stroke-dasharray="7 9"/>
+  <circle cx="400" cy="235" r="62" fill="#3f8fd2"/>
+  <path d="M365 208c20 8 30 34 18 58-24 3-48-19-48-42 0-9 12-16 30-16z" fill="#6fb45f" opacity="0.85"/>
+  <text x="400" y="242" text-anchor="middle" font-family="sans-serif" font-size="18" font-weight="700" fill="#ffffff">지구</text>
+  <circle cx="400" cy="85" r="30" fill="#f4e8c1"/>
+  <circle cx="411" cy="85" r="30" fill="#101a33"/>
+  <text x="400" y="38" text-anchor="middle" font-family="sans-serif" font-size="18" fill="#d8e2ff">초승달</text>
+  <circle cx="655" cy="235" r="30" fill="#f4e8c1"/>
+  <text x="655" y="195" text-anchor="middle" font-family="sans-serif" font-size="18" fill="#d8e2ff">보름달</text>
+  <circle cx="400" cy="385" r="30" fill="#f4e8c1"/>
+  <circle cx="389" cy="385" r="30" fill="#101a33"/>
+  <text x="400" y="438" text-anchor="middle" font-family="sans-serif" font-size="18" fill="#d8e2ff">그믐달</text>
+  <circle cx="145" cy="235" r="30" fill="#f4e8c1"/>
+  <path d="M145 205a30 30 0 0 0 0 60z" fill="#101a33"/>
+  <text x="145" y="195" text-anchor="middle" font-family="sans-serif" font-size="18" fill="#d8e2ff">반달</text>
+  <path d="M470 215l24 20-24 20" fill="none" stroke="#8fa8d8" stroke-width="3" stroke-linecap="round"/>
+  <text x="400" y="270" text-anchor="middle" font-family="sans-serif" font-size="15" fill="#cbd8f5">달은 지구 주위를 돌아요</text>
+</svg>

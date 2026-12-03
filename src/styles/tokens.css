@@ -1,0 +1,68 @@
+:root {
+  /* Paper & ink */
+  --paper: #f8f5ee;
+  --paper-2: #efe9dc;
+  --paper-3: #fffdf8;
+  --grid: rgba(21, 34, 56, 0.055);
+  --ink: #1f2937;
+  --ink-soft: #5b6472;
+  --ink-faint: #656c76;
+  --line: #d6cdbc;
+  --line-strong: #beb29d;
+
+  /* Scan panel */
+  --scan: #152238;
+  --scan-2: #1e3150;
+  --scan-3: #0b1728;
+  --scan-line: rgba(56, 189, 248, 0.18);
+
+  /* Signal */
+  --cyan: #38bdf8;
+  --cyan-deep: #0e7490;
+  --cyan-tint: #e0f2fe;
+  --mint: #5eead4;
+  --mint-tint: #e6fffb;
+  --mint-deep: #0f766e;
+  --coral: #fb7185;
+  --coral-tint: #ffe4e8;
+  --coral-deep: #a93737;
+  --sun: #fde68a;
+  --sun-tint: #fef7d6;
+  --sun-deep: #6b520a;
+  --red: #c94c4c;
+  --red-tint: #fbe9e9;
+  --success: #2f8f5b;
+  --success-tint: #e4f2e9;
+  --success-deep: #1f6b42;
+  --focus: #0e7490;
+
+  /* Type */
+  --font-display: 'Jua', 'Gowun Dodum', 'Apple SD Gothic Neo', sans-serif;
+  --font-body: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont,
+    'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  --font-mono: 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
+
+  /* Shape */
+  --r-xs: 6px;
+  --r-sm: 10px;
+  --r-md: 14px;
+  --r-lg: 20px;
+  --r-xl: 28px;
+  --shadow-sm: 0 1px 0 rgba(21, 34, 56, 0.06), 0 6px 16px rgba(21, 34, 56, 0.05);
+  --shadow: 0 2px 0 rgba(21, 34, 56, 0.05), 0 14px 32px rgba(21, 34, 56, 0.08);
+  --shadow-lg: 0 24px 70px rgba(21, 34, 56, 0.18);
+
+  /* Layout */
+  --container: 1180px;
+  --header-h: 72px;
+
+  color-scheme: light;
+}
+
+html[data-font='lg'] {
+  font-size: 18.4px;
+}
+
+html[data-font='xl'] {
+  font-size: 20.8px;
+}

@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450" role="img" aria-labelledby="title desc">
+  <title id="title">계절별 좋아하는 학생 수 막대그래프</title>
+  <desc id="desc">봄 8명, 여름 6명, 가을 10명, 겨울 4명을 나타낸 막대그래프입니다.</desc>
+  <rect width="800" height="450" fill="#f6f1e8"/>
+  <rect x="70" y="35" width="660" height="330" rx="18" fill="#fffdf8" stroke="#d8cbb8" stroke-width="3"/>
+  <text x="400" y="76" text-anchor="middle" font-family="sans-serif" font-size="24" font-weight="700" fill="#3f3529">우리 반이 좋아하는 계절</text>
+  <g stroke="#8f7f69" stroke-width="2">
+    <path d="M140 110v200M140 310h540"/>
+  </g>
+  <g font-family="sans-serif" font-size="16" fill="#6e6152">
+    <text x="110" y="315">0</text>
+    <text x="110" y="265">2</text>
+    <text x="110" y="215">4</text>
+    <text x="110" y="165">6</text>
+    <text x="110" y="115">8</text>
+  </g>
+  <g stroke="#eadfce" stroke-width="1">
+    <path d="M140 260h540M140 210h540M140 160h540M140 110h540"/>
+  </g>
+  <rect x="180" y="210" width="80" height="100" rx="6" fill="#7fb069"/>
+  <rect x="310" y="230" width="80" height="80" rx="6" fill="#f2b134"/>
+  <rect x="440" y="185" width="80" height="125" rx="6" fill="#c96f4a"/>
+  <rect x="570" y="260" width="80" height="50" rx="6" fill="#6a9bc3"/>
+  <g font-family="sans-serif" font-size="22" font-weight="700" fill="#4a3f33" text-anchor="middle">
+    <text x="220" y="203">8명</text>
+    <text x="350" y="223">6명</text>
+    <text x="480" y="178">10명</text>
+    <text x="610" y="253">4명</text>
+  </g>
+  <g font-family="sans-serif" font-size="22" fill="#4a3f33" text-anchor="middle">
+    <text x="220" y="340">봄</text>
+    <text x="350" y="340">여름</text>
+    <text x="480" y="340">가을</text>
+    <text x="610" y="340">겨울</text>
+  </g>
+  <text x="400" y="415" text-anchor="middle" font-family="sans-serif" font-size="18" fill="#7b6c5a">막대가 길수록 그 계절을 좋아하는 학생이 많아요.</text>
+</svg>
