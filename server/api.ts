@@ -10,6 +10,7 @@ import type {
   OmiReply,
   Problem,
   ProblemAnswerKey,
+  ProblemExport,
   ProblemWithKey,
   RetestState,
   SessionSummary,
@@ -61,6 +62,7 @@ import {
   type AiUsage,
 } from './ai';
 import { buildPilotAnalytics, pilotStatsCsv } from './analytics';
+import { getAiBudgetStatus } from './aiBudget';
 import { TEACHER_EVAL_SCENARIOS } from './seed/evalScenarios';
 import {
   MAX_UPLOAD_BODY_BYTES,
@@ -835,6 +837,7 @@ export async function handleMriApi(req: IncomingMessage, res: ServerResponse): P
         demo: process.env.MRI_ALLOW_DEMO !== '0',
         imageUpload: true,
         uploadStorage: externalAuth ? 'firebase-storage' : 'local',
+        aiBudget: getAiBudgetStatus(db),
       });
       return;
     }
@@ -1196,7 +1199,7 @@ export async function handleMriApi(req: IncomingMessage, res: ServerResponse): P
           reasoning: session.studentReasoning,
         });
         reply = draft;
-        if (aiMode() === 'ai') {
+        if (aiMode() === 'ai' && !getAiBudgetStatus(db).blocked) {
           const attempts: AiAttemptEvent[] = [];
           const polished = await polishOmiReply({
             problem,
@@ -1285,37 +1288,42 @@ export async function handleMriApi(req: IncomingMessage, res: ServerResponse): P
       let aiFallbackReason: string | undefined;
 
       if (aiMode() === 'ai') {
-        const attempts: AiAttemptEvent[] = [];
-        const aiResult = await classifyWithAi({
-          problem,
-          key,
-          studentAnswer: session.studentAnswer,
-          studentReasoning: session.studentReasoning,
-          transcript: session.turns.map((turn) => ({ role: turn.role, text: turn.text })),
-          draftDiagnosis: diagnosis,
-          draftPrescription: prescription,
-          sessionId: session.id,
-          onAttempt: (event) => attempts.push(event),
-        });
-        recordAiAttempts(db, student.uid, 'student', 'scan.finish', attempts, {
-          subject: problem.subject,
-          classroomCode: session.classroomCode,
-          sessionId: session.id,
-        });
-        if (aiResult) {
-          const allowedConcepts = new Set([
-            ...problem.conceptTags,
-            ...key.solutionSteps.map((step) => step.conceptTag).filter(Boolean),
-          ]);
-          if (allowedConcepts.has(aiResult.diagnosis.conceptTag)) {
-            diagnosis = aiResult.diagnosis;
-            prescription = aiResult.prescription;
-            diagnosisSource = 'ai';
-          } else {
-            aiFallbackReason = 'concept_not_allowed';
-          }
+        const budget = getAiBudgetStatus(db);
+        if (budget.blocked) {
+          aiFallbackReason = 'budget_limit';
         } else {
-          aiFallbackReason = attempts.at(-1)?.reason ?? 'request_failed';
+          const attempts: AiAttemptEvent[] = [];
+          const aiResult = await classifyWithAi({
+            problem,
+            key,
+            studentAnswer: session.studentAnswer,
+            studentReasoning: session.studentReasoning,
+            transcript: session.turns.map((turn) => ({ role: turn.role, text: turn.text })),
+            draftDiagnosis: diagnosis,
+            draftPrescription: prescription,
+            sessionId: session.id,
+            onAttempt: (event) => attempts.push(event),
+          });
+          recordAiAttempts(db, student.uid, 'student', 'scan.finish', attempts, {
+            subject: problem.subject,
+            classroomCode: session.classroomCode,
+            sessionId: session.id,
+          });
+          if (aiResult) {
+            const allowedConcepts = new Set([
+              ...problem.conceptTags,
+              ...key.solutionSteps.map((step) => step.conceptTag).filter(Boolean),
+            ]);
+            if (allowedConcepts.has(aiResult.diagnosis.conceptTag)) {
+              diagnosis = aiResult.diagnosis;
+              prescription = aiResult.prescription;
+              diagnosisSource = 'ai';
+            } else {
+              aiFallbackReason = 'concept_not_allowed';
+            }
+          } else {
+            aiFallbackReason = attempts.at(-1)?.reason ?? 'request_failed';
+          }
         }
       }
 
@@ -1747,6 +1755,83 @@ export async function handleMriApi(req: IncomingMessage, res: ServerResponse): P
           size: buffer.length,
           filename,
         },
+      });
+      return;
+    }
+
+    if (method === 'GET' && path === '/teacher/problems/export') {
+      const teacher = requireTeacher(db, req);
+      const problems: ProblemWithKey[] = db.problems
+        .filter((problem) => problem.teacherId === teacher.uid)
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        .map((problem) => {
+          const answerKey = db.answerKeys[problem.id];
+          return answerKey ? { ...problem, answerKey } : null;
+        })
+        .filter((problem): problem is ProblemWithKey => Boolean(problem));
+      const payload: ProblemExport = {
+        version: 1,
+        exportedAt: store.nowIso(),
+        problems,
+      };
+      sendJsonDownload(
+        res,
+        `wrong-answer-mri-problems-${new Date().toISOString().slice(0, 10)}.json`,
+        payload,
+      );
+      return;
+    }
+
+    if (method === 'POST' && path === '/teacher/problems/import') {
+      const teacher = requireTeacher(db, req);
+      const body = await readJson(req, 4_000_000);
+      const rawItems = Array.isArray(body.problems) ? body.problems : Array.isArray(body) ? body : null;
+      if (!rawItems || rawItems.length === 0) {
+        throw new HttpError(400, 'INVALID_INPUT', '가져올 문제가 없어요.');
+      }
+      if (rawItems.length > 50) {
+        throw new HttpError(400, 'INVALID_INPUT', '한 번에 문제 50개까지 가져올 수 있어요.');
+      }
+      const created: Array<{ problem: Problem; answerKey: ProblemAnswerKey }> = [];
+      for (const raw of rawItems) {
+        const item = asRecord(raw, '가져온 문제');
+        let problemInput: Record<string, unknown>;
+        let keyInput: unknown;
+        if (item.answerKey && typeof item.answerKey === 'object') {
+          problemInput =
+            item.problem && typeof item.problem === 'object' && !Array.isArray(item.problem)
+              ? (item.problem as Record<string, unknown>)
+              : item;
+          keyInput = item.answerKey;
+        } else if (item.key && typeof item.key === 'object') {
+          problemInput =
+            item.problem && typeof item.problem === 'object' && !Array.isArray(item.problem)
+              ? (item.problem as Record<string, unknown>)
+              : item;
+          keyInput = item.key;
+        } else {
+          throw new HttpError(400, 'INVALID_INPUT', '문제와 답안 키가 함께 있어야 해요.');
+        }
+        const parsed = parseProblemPayload(teacher, {
+          problem: { ...problemInput, assignedClassrooms: [] },
+          answerKey: keyInput,
+        });
+        created.push(parsed);
+      }
+      for (const parsed of created) {
+        db.problems.unshift(parsed.problem);
+        db.answerKeys[parsed.problem.id] = parsed.answerKey;
+      }
+      store.appendAudit(db, {
+        action: 'problem.import',
+        actorUid: teacher.uid,
+        actorRole: 'teacher',
+        target: `count:${created.length}`,
+      });
+      await store.saveDatabase(db);
+      sendJson(res, 200, {
+        imported: created.length,
+        problems: created.map((item) => item.problem),
       });
       return;
     }

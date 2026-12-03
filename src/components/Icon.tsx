@@ -125,6 +125,13 @@ const ICONS: Record<string, ReactNode> = {
       <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
     </>
   ),
+  upload: (
+    <>
+      <path d="M12 15V4" />
+      <path d="M7.5 8.5L12 4l4.5 4.5" />
+      <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+    </>
+  ),
   edit: (
     <>
       <path d="M4 20h4l11-11a2.8 2.8 0 0 0-4-4L4 16v4z" />

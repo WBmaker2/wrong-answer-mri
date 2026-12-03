@@ -123,6 +123,8 @@ describe('firebase-auth API bridge', () => {
     expect(health.json.authMode).toBe('firebase');
     expect(health.json.codeLogin).toBe(false);
     expect(health.json.demo).toBe(false);
+    expect(health.json.aiBudget.dailyCallLimit).toBe(1000);
+    expect(health.json.aiBudget.blocked).toBe(false);
   });
 
   it('joins a student with a verified Firebase identity and reuses the UID', async () => {
@@ -242,6 +244,36 @@ describe('firebase-auth API bridge', () => {
     });
     expect(rejected.status).toBe(400);
     expect(rejected.json.error.code).toBe('INVALID_INPUT');
+  });
+
+  it('exports the problem bank and imports a copy as a draft', async () => {
+    const exported = await fetch(`${base}/api/teacher/problems/export`, {
+      headers: { Authorization: `Bearer ${teacherToken}` },
+    });
+    expect(exported.status).toBe(200);
+    const exportBody = (await exported.json()) as {
+      version: number;
+      problems: Array<{ id: string; text: string; status: string }>;
+    };
+    expect(exportBody.version).toBe(1);
+    expect(exportBody.problems).toHaveLength(62);
+
+    const before = await request('/api/teacher/problems', { token: teacherToken });
+    const source = before.json.problems[0];
+    const imported = await request('/api/teacher/problems/import', {
+      method: 'POST',
+      token: teacherToken,
+      body: { problems: [source] },
+    });
+    expect(imported.status).toBe(200);
+    expect(imported.json.imported).toBe(1);
+    expect(imported.json.problems).toHaveLength(1);
+    expect(imported.json.problems[0].id).not.toBe(source.id);
+    expect(imported.json.problems[0].status).toBe('draft');
+    expect(imported.json.problems[0].assignedClassrooms).toEqual([]);
+
+    const after = await request('/api/teacher/problems', { token: teacherToken });
+    expect(after.json.problems).toHaveLength(63);
   });
 
   it('uploads a PNG to the configured store and rejects non-images', async () => {

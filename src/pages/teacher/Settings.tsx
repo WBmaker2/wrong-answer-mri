@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import type { Classroom, Grade } from '../../../shared/contracts';
+import type { AiBudgetStatus, Classroom, Grade } from '../../../shared/contracts';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { formatDate, useApiQuery, useDocumentTitle } from '../../lib/utils';
@@ -13,9 +13,12 @@ import { useToast } from '../../components/ui/Toast';
 export default function TeacherSettings() {
   useDocumentTitle('설정');
   const { data, reload } = useTeacherData();
-  const { data: health } = useApiQuery<{ ok: boolean; aiMode: 'ai' | 'rules'; model: string }>(
-    '/health',
-  );
+  const { data: health } = useApiQuery<{
+    ok: boolean;
+    aiMode: 'ai' | 'rules';
+    model: string;
+    aiBudget?: AiBudgetStatus;
+  }>('/health');
   const { showToast } = useToast();
   const { logout } = useAuth();
   const navigate = useNavigate();
@@ -175,6 +178,44 @@ export default function TeacherSettings() {
               과목별 일치율·지연 보기
               <Icon name="arrow-right" size={15} />
             </Link>
+            {health?.aiBudget ? (
+              <div className={`settings-budget ${health.aiBudget.blocked ? 'is-blocked' : ''}`}>
+                <div className="settings-budget__head">
+                  <span className="mono-label">AI 호출·예산 한도</span>
+                  <strong>{health.aiBudget.blocked ? '한도 도달 · 규칙 기반 전환' : '정상 범위'}</strong>
+                </div>
+                <div className="settings-budget__rows">
+                  <span>
+                    오늘 호출{' '}
+                    <b className="mono">
+                      {health.aiBudget.callsToday.toLocaleString()} /{' '}
+                      {health.aiBudget.dailyCallLimit?.toLocaleString() ?? '무제한'}
+                    </b>
+                  </span>
+                  <span>
+                    오늘 토큰{' '}
+                    <b className="mono">
+                      {health.aiBudget.tokensToday.toLocaleString()} /{' '}
+                      {health.aiBudget.dailyTokenLimit?.toLocaleString() ?? '무제한'}
+                    </b>
+                  </span>
+                  <span>
+                    이번 달 비용{' '}
+                    <b className="mono">
+                      ${health.aiBudget.costThisMonthUsd.toFixed(4)} /{' '}
+                      {health.aiBudget.monthlyCostLimitUsd === null
+                        ? '한도 없음'
+                        : `$${health.aiBudget.monthlyCostLimitUsd}`}
+                    </b>
+                  </span>
+                </div>
+                {health.aiBudget.blocked ? (
+                  <p>한도에 도달하면 AI 질문·진단을 건너뛰고 규칙 기반으로 계속 동작해요.</p>
+                ) : (
+                  <p>한도는 서버 환경에서 설정하며, 도달 시 규칙 기반으로 자동 전환해요.</p>
+                )}
+              </div>
+            ) : null}
             <div className="settings-usage">
               <div className="settings-usage__head">
                 <span className="mono-label">최근 AI 사용량</span>

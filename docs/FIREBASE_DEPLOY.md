@@ -138,10 +138,14 @@ MRI_REQUIRE_FIREBASE_IDENTITY=1
 MRI_SEED_SAMPLES=0
 MRI_ENFORCE_APP_CHECK=0
 MRI_TEACHER_EMAILS=teacher@school.kr
+MRI_AI_DAILY_CALL_LIMIT=1000
+MRI_AI_DAILY_TOKEN_LIMIT=2000000
+# MRI_AI_MONTHLY_COST_LIMIT_USD=10
 ```
 
 - `MRI_ALLOW_CODE_LOGIN=0`, `MRI_ALLOW_DEMO=0`은 Functions 진입점에서도 강제됩니다.
 - `MRI_TEACHER_EMAILS`는 Firestore 허용 목록을 쓰기 전의 보조 수단입니다. 쉼표로 구분합니다.
+- `MRI_AI_DAILY_CALL_LIMIT`·`MRI_AI_DAILY_TOKEN_LIMIT`·`MRI_AI_MONTHLY_COST_LIMIT_USD`는 AI 안전장치입니다. `0` 또는 빈 값은 해당 한도를 끕니다. 월 비용 한도는 토큰 단가가 설정된 경우에만 동작합니다.
 - `MRI_ALLOW_ANY_TEACHER=1`은 확인된 모든 Google 계정을 허용합니다. **운영에서는 사용하지 마세요.**
 
 AI를 사용할 때만 Secret Manager에 키를 넣고, 배포 시 `MRI_ENABLE_AI=1`로 시크릿을 바인딩합니다. 키 입력은 [`AI_SETUP.md`](AI_SETUP.md)를 참고하세요.

@@ -326,6 +326,23 @@ export interface TeacherBootstrap {
   aiUsage: { date: string; calls: number; inputTokens: number; outputTokens: number }[];
 }
 
+export interface AiBudgetStatus {
+  dailyCallLimit: number | null;
+  dailyTokenLimit: number | null;
+  monthlyCostLimitUsd: number | null;
+  callsToday: number;
+  tokensToday: number;
+  costThisMonthUsd: number;
+  blocked: boolean;
+  reason: 'calls' | 'tokens' | 'cost' | null;
+}
+
+export interface ProblemExport {
+  version: 1;
+  exportedAt: string;
+  problems: ProblemWithKey[];
+}
+
 export type EvalSubject = 'science' | 'korean' | 'social';
 
 export interface EvalScenario {

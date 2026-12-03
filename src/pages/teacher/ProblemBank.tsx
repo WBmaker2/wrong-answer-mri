@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { ProblemWithKey, Subject } from '../../../shared/contracts';
 import { conceptLabel, subjectLabel } from '../../../shared/concepts';
-import { api } from '../../lib/api';
+import { api, apiBlob, downloadBlob } from '../../lib/api';
 import {
   cn,
   difficultyLabel,
@@ -38,6 +38,9 @@ export default function ProblemBank() {
   const [assignCodes, setAssignCodes] = useState<string[]>([]);
   const [assignSaving, setAssignSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const importInputRef = useRef<HTMLInputElement>(null);
 
   const problems = data?.problems ?? [];
 
@@ -125,6 +128,47 @@ export default function ProblemBank() {
     }
   }
 
+  async function handleExportJson() {
+    setExporting(true);
+    try {
+      const blob = await apiBlob('/teacher/problems/export');
+      downloadBlob(blob, `wrong-answer-mri-problems-${new Date().toISOString().slice(0, 10)}.json`);
+      showToast('문제 은행 JSON을 내려받았어요.', 'success');
+    } catch (caught) {
+      showToast(caught instanceof Error ? caught.message : 'JSON을 내보내지 못했어요.', 'error');
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  async function handleImportFile(file: File | undefined) {
+    if (!file) return;
+    setImporting(true);
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as unknown;
+      const problems = Array.isArray(parsed)
+        ? parsed
+        : parsed && typeof parsed === 'object' && Array.isArray((parsed as { problems?: unknown }).problems)
+          ? (parsed as { problems: unknown[] }).problems
+          : null;
+      if (!problems || problems.length === 0) {
+        throw new Error('가져올 문제 목록을 찾지 못했어요.');
+      }
+      const response = await api<{ imported: number }>('/teacher/problems/import', {
+        method: 'POST',
+        body: { problems },
+      });
+      showToast(`${response.imported}개 문제를 초안으로 가져왔어요.`, 'success');
+      reload();
+    } catch (caught) {
+      showToast(caught instanceof Error ? caught.message : '문제를 가져오지 못했어요.', 'error');
+    } finally {
+      setImporting(false);
+      if (importInputRef.current) importInputRef.current.value = '';
+    }
+  }
+
   return (
     <div className="container page problem-bank">
       <PageHeader
@@ -132,13 +176,43 @@ export default function ProblemBank() {
         title="문제와 답안 키를 관리해요."
         description={`기본 문제 ${data?.problems.length ?? 0}개가 준비되어 있어요. 복제해서 우리 반 문제로 다듬거나, 새 문제를 만들 수 있어요.`}
         actions={
-          <Link
-            to="/teacher/problems/new"
-            className={buttonClass({ variant: 'primary', size: 'md' })}
-          >
-            <Icon name="plus" size={16} />
-            새 문제 만들기
-          </Link>
+          <>
+            <input
+              ref={importInputRef}
+              type="file"
+              accept="application/json,.json"
+              className="sr-only"
+              onChange={(event) => void handleImportFile(event.target.files?.[0])}
+              aria-label="문제 JSON 파일 선택"
+            />
+            <Button
+              variant="quiet"
+              size="sm"
+              icon="download"
+              loading={exporting}
+              disabled={exporting || importing}
+              onClick={() => void handleExportJson()}
+            >
+              JSON 내보내기
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              icon="upload"
+              loading={importing}
+              disabled={exporting || importing}
+              onClick={() => importInputRef.current?.click()}
+            >
+              JSON 가져오기
+            </Button>
+            <Link
+              to="/teacher/problems/new"
+              className={buttonClass({ variant: 'primary', size: 'md' })}
+            >
+              <Icon name="plus" size={16} />
+              새 문제 만들기
+            </Link>
+          </>
         }
       />
 
