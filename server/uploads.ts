@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import type { UploadObject } from '../shared/contracts';
 
 export interface UploadFile {
   buffer: Buffer;
@@ -10,6 +11,15 @@ export interface UploadFile {
 export interface UploadStore {
   put(input: UploadFile & { id: string; filename: string }): Promise<{ url: string }>;
   get?(id: string): Promise<UploadFile | null>;
+  list?(): Promise<UploadObject[]>;
+  delete?(name: string): Promise<boolean>;
+}
+
+export class UploadListUnsupportedError extends Error {
+  constructor() {
+    super('UPLOAD_LIST_UNSUPPORTED');
+    this.name = 'UploadListUnsupportedError';
+  }
 }
 
 const CONTENT_EXTENSIONS: Record<string, string> = {
@@ -51,6 +61,34 @@ const localStore: UploadStore = {
       };
     } catch {
       return null;
+    }
+  },
+  async list() {
+    try {
+      const entries = await fs.readdir(UPLOAD_DIR, { withFileTypes: true });
+      const objects: UploadObject[] = [];
+      for (const entry of entries) {
+        if (!entry.isFile() || !/^[A-Za-z0-9._-]+$/.test(entry.name)) continue;
+        const stat = await fs.stat(path.join(UPLOAD_DIR, entry.name));
+        objects.push({
+          name: entry.name,
+          size: stat.size,
+          createdAt: (stat.birthtime ?? stat.mtime).toISOString(),
+        });
+      }
+      return objects;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+      throw error;
+    }
+  },
+  async delete(name) {
+    if (!/^[A-Za-z0-9._-]+$/.test(name)) return false;
+    try {
+      await fs.unlink(path.join(UPLOAD_DIR, name));
+      return true;
+    } catch {
+      return false;
     }
   },
 };
@@ -101,6 +139,42 @@ export async function saveUpload(input: {
 export async function readUpload(name: string): Promise<UploadFile | null> {
   if (!store.get) return null;
   return store.get(name);
+}
+
+export async function listUploads(): Promise<UploadObject[]> {
+  if (!store.list) throw new UploadListUnsupportedError();
+  return store.list();
+}
+
+export async function deleteUpload(name: string): Promise<boolean> {
+  if (!store.delete) return false;
+  return store.delete(name);
+}
+
+/**
+ * Converts a problem media URL into the storage object name used by `list()`.
+ * - Local: `/api/uploads/up_x.png` -> `up_x.png`
+ * - Firebase: download URL -> `problem-media/up_x`
+ * External https images return null and are never cleanup candidates.
+ */
+export function uploadReferenceFromUrl(url: string | undefined): string | null {
+  if (!url) return null;
+  const trimmed = url.trim();
+  if (trimmed.startsWith('/api/uploads/')) {
+    const name = path.basename(trimmed);
+    return /^[A-Za-z0-9._-]+$/.test(name) ? name : null;
+  }
+  if (!/^https:\/\/firebasestorage\.googleapis\.com\//i.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    const marker = '/o/';
+    const index = parsed.pathname.indexOf(marker);
+    if (index < 0) return null;
+    const decoded = decodeURIComponent(parsed.pathname.slice(index + marker.length));
+    return decoded.startsWith('problem-media/') ? decoded : null;
+  } catch {
+    return null;
+  }
 }
 
 export const MAX_UPLOAD_BYTES = 3 * 1024 * 1024;

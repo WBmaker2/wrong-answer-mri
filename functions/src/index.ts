@@ -8,11 +8,13 @@ import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { handleMriApi } from './generated/server/api';
 import { configureExternalAuth } from './generated/server/externalAuth';
 import {
+  appendAudit,
   configureStorage,
   loadDatabase,
   pruneExpiredData,
   saveDatabase,
 } from './generated/server/store';
+import { deleteOrphanImages } from './generated/server/imageCleanup';
 import { createFirestoreStorage } from './firestoreStore';
 import { createFirebaseUploadStore } from './storageUploads';
 import { configureUploadStore } from './generated/server/uploads';
@@ -179,5 +181,40 @@ export const cleanupExpired = onSchedule(
     }
     await saveDatabase(db);
     console.log('[cleanup] removed', removed);
+  },
+);
+
+/**
+ * Optional daily orphan-image cleanup. Disabled by default; enable with
+ * MRI_AUTO_CLEANUP_ORPHAN_IMAGES=1 after the manual dry-run workflow is trusted.
+ */
+export const cleanupOrphanImages = onSchedule(
+  {
+    region: 'asia-northeast3',
+    schedule: '30 3 * * *',
+    timeZone: 'Asia/Seoul',
+    timeoutSeconds: 120,
+    memory: '256MiB',
+  },
+  async () => {
+    if (process.env.MRI_AUTO_CLEANUP_ORPHAN_IMAGES !== '1') {
+      console.log('[orphans] disabled');
+      return;
+    }
+    const graceHours = Number(process.env.MRI_ORPHAN_GRACE_HOURS ?? 24);
+    const db = await loadDatabase();
+    const result = await deleteOrphanImages(db, { graceHours });
+    if (result.deleted === 0 && result.failed === 0) {
+      console.log('[orphans] nothing to remove');
+      return;
+    }
+    appendAudit(db, {
+      action: 'images.auto_cleanup',
+      actorUid: 'system',
+      actorRole: 'system',
+      target: `deleted:${result.deleted};failed:${result.failed}`,
+    });
+    await saveDatabase(db);
+    console.log('[orphans] removed', result);
   },
 );

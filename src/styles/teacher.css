@@ -2797,3 +2797,112 @@
   font-size: 0.62rem;
   line-height: 1.5;
 }
+
+.image-cleanup__summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.image-cleanup__summary > div {
+  padding: 9px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--paper-3);
+}
+
+.image-cleanup__summary strong {
+  display: block;
+  margin-top: 2px;
+  font-size: 1.15rem;
+}
+
+.image-cleanup__summary strong.is-danger {
+  color: var(--coral-deep, #b14b3d);
+}
+
+.image-cleanup__grace {
+  max-width: 240px;
+}
+
+.image-cleanup__list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 230px;
+  overflow: auto;
+  margin-top: 12px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--paper);
+}
+
+.image-cleanup__list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border-radius: 6px;
+  color: var(--ink-faint);
+  font-size: 0.64rem;
+}
+
+.image-cleanup__list li:nth-child(odd) {
+  background: var(--paper-3);
+}
+
+.image-cleanup__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-soft);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.image-cleanup__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  margin-top: 12px;
+  padding: 20px 12px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+  color: var(--ink-faint);
+  text-align: center;
+}
+
+.image-cleanup__empty strong {
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+}
+
+.image-cleanup__empty p {
+  font-size: 0.64rem;
+  line-height: 1.5;
+}
+
+.image-cleanup__confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin-top: 12px;
+  color: var(--ink-soft);
+  font-size: 0.66rem;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.image-cleanup__confirm input {
+  margin-top: 2px;
+  accent-color: var(--coral-deep, #b14b3d);
+}
+
+@media (max-width: 640px) {
+  .image-cleanup__summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

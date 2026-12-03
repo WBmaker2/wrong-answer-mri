@@ -67,11 +67,13 @@ import { TEACHER_EVAL_SCENARIOS } from './seed/evalScenarios';
 import {
   MAX_UPLOAD_BODY_BYTES,
   MAX_UPLOAD_BYTES,
+  UploadListUnsupportedError,
   readUpload,
   saveUpload,
   sniffImageContentType,
   uploadContentType,
 } from './uploads';
+import { deleteOrphanImages, previewOrphanImages } from './imageCleanup';
 
 class HttpError extends Error {
   constructor(
@@ -1680,6 +1682,55 @@ export async function handleMriApi(req: IncomingMessage, res: ServerResponse): P
       });
       await store.saveDatabase(db);
       sendJson(res, 200, { deleted: true, eval: buildTeacherEvalResponse(db, teacher) });
+      return;
+    }
+
+    if (method === 'GET' && path === '/teacher/images/orphans') {
+      requireTeacher(db, req);
+      const graceHours = Number(url.searchParams.get('graceHours') ?? 24);
+      try {
+        const preview = await previewOrphanImages(db, { graceHours });
+        sendJson(res, 200, preview);
+      } catch (error) {
+        if (error instanceof UploadListUnsupportedError) {
+          throw new HttpError(
+            501,
+            'UPLOAD_LIST_UNSUPPORTED',
+            '이 저장소에서는 이미지 목록을 확인할 수 없어요.',
+          );
+        }
+        throw error;
+      }
+      return;
+    }
+
+    if (method === 'POST' && path === '/teacher/images/orphans/cleanup') {
+      const teacher = requireTeacher(db, req);
+      const body = await readJson(req);
+      if (body.confirm !== true) {
+        throw new HttpError(400, 'CONFIRM_REQUIRED', '삭제 후보를 확인한 뒤 다시 요청해 주세요.');
+      }
+      const graceHours = Number(body.graceHours ?? 24);
+      try {
+        const result = await deleteOrphanImages(db, { graceHours });
+        store.appendAudit(db, {
+          action: 'images.cleanup',
+          actorUid: teacher.uid,
+          actorRole: 'teacher',
+          target: `deleted:${result.deleted};failed:${result.failed}`,
+        });
+        await store.saveDatabase(db);
+        sendJson(res, 200, result);
+      } catch (error) {
+        if (error instanceof UploadListUnsupportedError) {
+          throw new HttpError(
+            501,
+            'UPLOAD_LIST_UNSUPPORTED',
+            '이 저장소에서는 이미지 목록을 확인할 수 없어요.',
+          );
+        }
+        throw error;
+      }
       return;
     }
 

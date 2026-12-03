@@ -1,14 +1,27 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import type { AiBudgetStatus, Classroom, Grade } from '../../../shared/contracts';
+import type {
+  AiBudgetStatus,
+  Classroom,
+  Grade,
+  ImageCleanupPreview,
+  ImageCleanupResult,
+} from '../../../shared/contracts';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { formatDate, useApiQuery, useDocumentTitle } from '../../lib/utils';
 import { Icon } from '../../components/Icon';
 import { Button, buttonClass } from '../../components/ui/Button';
+import { Dialog } from '../../components/ui/Dialog';
 import { PageHeader, useTeacherData } from '../../components/ui/Shell';
 import { UpdateLogButton } from '../../components/ui/UpdateLogButton';
 import { useToast } from '../../components/ui/Toast';
+
+function fileSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)}KB`;
+  return `${bytes}B`;
+}
 
 export default function TeacherSettings() {
   useDocumentTitle('설정');
@@ -25,6 +38,13 @@ export default function TeacherSettings() {
   const [className, setClassName] = useState('');
   const [classGrade, setClassGrade] = useState<Grade>(5);
   const [creating, setCreating] = useState(false);
+  const [cleanupOpen, setCleanupOpen] = useState(false);
+  const [cleanupPreview, setCleanupPreview] = useState<ImageCleanupPreview | null>(null);
+  const [cleanupGrace, setCleanupGrace] = useState(24);
+  const [cleanupConfirm, setCleanupConfirm] = useState(false);
+  const [cleanupLoading, setCleanupLoading] = useState(false);
+  const [cleanupError, setCleanupError] = useState<string | null>(null);
+  const [cleaning, setCleaning] = useState(false);
 
   const sampleCount = data.sessions.filter((session) => session.isSample).length;
 
@@ -56,6 +76,59 @@ export default function TeacherSettings() {
       showToast(`${code} 코드를 복사했어요.`, 'success');
     } catch {
       showToast('복사하지 못했어요. 코드를 직접 알려주세요.', 'error');
+    }
+  }
+
+  async function loadCleanupPreview(graceHours = cleanupGrace) {
+    setCleanupLoading(true);
+    setCleanupError(null);
+    try {
+      const preview = await api<ImageCleanupPreview>(
+        `/teacher/images/orphans?graceHours=${encodeURIComponent(String(graceHours))}`,
+      );
+      setCleanupPreview(preview);
+    } catch (caught) {
+      setCleanupPreview(null);
+      setCleanupError(caught instanceof Error ? caught.message : '이미지 목록을 불러오지 못했어요.');
+    } finally {
+      setCleanupLoading(false);
+    }
+  }
+
+  function openCleanup() {
+    setCleanupOpen(true);
+    setCleanupConfirm(false);
+    void loadCleanupPreview(cleanupGrace);
+  }
+
+  function changeCleanupGrace(next: number) {
+    setCleanupGrace(next);
+    setCleanupConfirm(false);
+    void loadCleanupPreview(next);
+  }
+
+  async function handleCleanup() {
+    if (!cleanupPreview || cleanupPreview.candidates.length === 0 || !cleanupConfirm) return;
+    setCleaning(true);
+    try {
+      const result = await api<ImageCleanupResult>('/teacher/images/orphans/cleanup', {
+        method: 'POST',
+        body: { confirm: true, graceHours: cleanupGrace },
+      });
+      setCleanupConfirm(false);
+      if (result.failed > 0) {
+        showToast(
+          `${result.deleted}개를 삭제했고 ${result.failed}개는 삭제하지 못했어요.`,
+          'error',
+        );
+      } else {
+        showToast(`${result.deleted}개 이미지를 정리했어요.`, 'success');
+      }
+      await loadCleanupPreview(cleanupGrace);
+    } catch (caught) {
+      showToast(caught instanceof Error ? caught.message : '이미지를 정리하지 못했어요.', 'error');
+    } finally {
+      setCleaning(false);
     }
   }
 
@@ -251,6 +324,23 @@ export default function TeacherSettings() {
           <section className="panel panel--paper settings-section">
             <div className="panel__head">
               <div>
+                <span className="eyebrow">이미지 자료</span>
+                <h2>사용하지 않는 이미지</h2>
+              </div>
+              <Icon name="image" size={18} />
+            </div>
+            <p className="settings-ai-note">
+              문제 편집 중 올렸지만 저장하지 않은 이미지가 쌓일 수 있어요. 24시간 이상 지난
+              파일만 후보로 보여 주고, 확인 후에만 삭제해요.
+            </p>
+            <Button variant="secondary" size="sm" icon="search" onClick={openCleanup}>
+              사용하지 않는 이미지 확인
+            </Button>
+          </section>
+
+          <section className="panel panel--paper settings-section">
+            <div className="panel__head">
+              <div>
                 <span className="eyebrow">보존과 개인정보</span>
                 <h2>데이터 보존</h2>
               </div>
@@ -358,6 +448,118 @@ export default function TeacherSettings() {
           </section>
         </aside>
       </div>
+
+      <Dialog
+        open={cleanupOpen}
+        onClose={() => {
+          if (!cleaning) setCleanupOpen(false);
+        }}
+        title="사용하지 않는 이미지 확인"
+        description="문제에서 참조하지 않고 유예 시간이 지난 이미지만 삭제 후보로 보여요."
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setCleanupOpen(false)} disabled={cleaning}>
+              닫기
+            </Button>
+            <Button
+              variant="danger"
+              icon="trash"
+              loading={cleaning}
+              disabled={
+                cleaning ||
+                cleanupLoading ||
+                !cleanupPreview ||
+                cleanupPreview.candidates.length === 0 ||
+                !cleanupConfirm
+              }
+              onClick={() => void handleCleanup()}
+            >
+              후보 {cleanupPreview?.candidates.length ?? 0}개 삭제
+            </Button>
+          </>
+        }
+      >
+        <div className="image-cleanup">
+          <div className="image-cleanup__summary">
+            <div>
+              <span className="mono-label">전체 업로드</span>
+              <strong>{cleanupPreview?.totalUploads ?? 0}</strong>
+            </div>
+            <div>
+              <span className="mono-label">사용 중</span>
+              <strong>{cleanupPreview?.referencedUploads ?? 0}</strong>
+            </div>
+            <div>
+              <span className="mono-label">최근 보호</span>
+              <strong>{cleanupPreview?.recentProtected ?? 0}</strong>
+            </div>
+            <div>
+              <span className="mono-label">삭제 후보</span>
+              <strong className="is-danger">{cleanupPreview?.candidates.length ?? 0}</strong>
+            </div>
+          </div>
+
+          <label className="field image-cleanup__grace">
+            <span className="field__label">유예 시간</span>
+            <select
+              className="input"
+              value={cleanupGrace}
+              onChange={(event) => changeCleanupGrace(Number(event.target.value))}
+              disabled={cleanupLoading || cleaning}
+            >
+              <option value={24}>24시간</option>
+              <option value={72}>3일</option>
+              <option value={168}>7일</option>
+            </select>
+            <span className="field__hint">
+              업로드한 지 이 시간이 지나지 않은 이미지는 안전하게 보호해요.
+            </span>
+          </label>
+
+          {cleanupLoading ? (
+            <div className="inline-loader" role="status">
+              <span className="inline-loader__dot" />
+              이미지 목록을 확인하는 중…
+            </div>
+          ) : cleanupError ? (
+            <div className="form-error" role="alert">
+              <Icon name="alert" size={17} />
+              <span>{cleanupError}</span>
+            </div>
+          ) : cleanupPreview ? (
+            cleanupPreview.candidates.length === 0 ? (
+              <div className="image-cleanup__empty">
+                <Icon name="check-circle" size={24} />
+                <strong>삭제할 이미지가 없어요</strong>
+                <p>
+                  사용하지 않는 이미지가 없거나, 최근 업로드라 유예 시간으로 보호되고 있어요.
+                </p>
+              </div>
+            ) : (
+              <>
+                <ul className="image-cleanup__list">
+                  {cleanupPreview.candidates.map((image) => (
+                    <li key={image.name}>
+                      <span className="image-cleanup__name mono">{image.name}</span>
+                      <span>{fileSize(image.size)}</span>
+                      <span>{image.ageHours}시간 경과</span>
+                    </li>
+                  ))}
+                </ul>
+                <label className="image-cleanup__confirm">
+                  <input
+                    type="checkbox"
+                    checked={cleanupConfirm}
+                    onChange={(event) => setCleanupConfirm(event.target.checked)}
+                    disabled={cleaning}
+                  />
+                  후보 목록을 확인했고, 이 이미지들을 삭제합니다.
+                </label>
+              </>
+            )
+          ) : null}
+        </div>
+      </Dialog>
     </div>
   );
 }

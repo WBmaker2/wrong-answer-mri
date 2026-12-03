@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { getStorage } from 'firebase-admin/storage';
+import type { UploadObject } from './generated/shared/contracts';
 import type { UploadStore } from './generated/server/uploads';
 
 /**
@@ -34,6 +35,35 @@ export function createFirebaseUploadStore(): UploadStore {
         objectPath,
       )}?alt=media&token=${token}`;
       return { url };
+    },
+    async list() {
+      const bucket = getStorage().bucket(bucketName);
+      const [files] = await bucket.getFiles({ prefix: 'problem-media/' });
+      const objects: UploadObject[] = [];
+      for (const file of files) {
+        if (!file.name.startsWith('problem-media/')) continue;
+        const [metadata] = await file.getMetadata();
+        objects.push({
+          name: file.name,
+          size: Number(metadata.size ?? 0),
+          createdAt:
+            typeof metadata.timeCreated === 'string'
+              ? metadata.timeCreated
+              : typeof metadata.updated === 'string'
+                ? metadata.updated
+                : new Date().toISOString(),
+        });
+      }
+      return objects;
+    },
+    async delete(name) {
+      if (!name.startsWith('problem-media/')) return false;
+      try {
+        await getStorage().bucket(bucketName).file(name).delete({ ignoreNotFound: true });
+        return true;
+      } catch {
+        return false;
+      }
     },
   };
 }

@@ -1,5 +1,15 @@
 # 변경 기록
 
+## 0.3.3 — 2026-12-03
+
+- 0.3.3을 Firebase Hosting·Functions·Storage에 배포했습니다: <https://wrong-answer-mri-wbmaker2.web.app>
+- 이미지 고아 파일 정리 도구를 추가했습니다. `/teacher/settings`에서 사용하지 않는 이미지 후보를 미리 보고, 확인 체크 후에만 삭제할 수 있습니다.
+- 고아 이미지는 모든 문제에서 참조하지 않고 업로드 후 24시간 이상 지난 파일로 제한했습니다. 3일·7일 유예도 선택할 수 있습니다.
+- 로컬 `.data/uploads`와 Firebase Storage `problem-media/`를 같은 규칙으로 확인합니다.
+- 매일 03:30(서울) 자동 정리 함수를 추가했습니다. 기본은 비활성이며 `MRI_AUTO_CLEANUP_ORPHAN_IMAGES=1`일 때만 동작합니다.
+- 이미지 정리 테스트 5개를 추가해 전체 테스트가 68개가 됐습니다.
+- 버전을 0.3.3으로 올렸습니다.
+
 ## 0.3.2 — 2026-12-03
 
 - 0.3.2를 Firebase Hosting·Functions에 배포했습니다: <https://wrong-answer-mri-wbmaker2.web.app>

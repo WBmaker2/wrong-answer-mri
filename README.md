@@ -7,11 +7,12 @@
 - Firebase 배포 가이드: [`docs/FIREBASE_DEPLOY.md`](docs/FIREBASE_DEPLOY.md)
 - AI 키 입력 가이드: [`docs/AI_SETUP.md`](docs/AI_SETUP.md)
 - AI 평가 결과: [`docs/AI_EVAL.md`](docs/AI_EVAL.md)
+- 이미지 정리 계획: [`docs/IMAGE_CLEANUP_PLAN.md`](docs/IMAGE_CLEANUP_PLAN.md)
 - 과목 확장 제안: [`docs/SUBJECT_EXPANSION.md`](docs/SUBJECT_EXPANSION.md)
 - 파일럿 2단계 계획: [`docs/PILOT_PHASE2_PLAN.md`](docs/PILOT_PHASE2_PLAN.md)
 - 업데이트 내역: [`docs/UPDATELOG.md`](docs/UPDATELOG.md)
 - 변경 기록: [`CHANGELOG.md`](CHANGELOG.md)
-- 버전: `0.3.2` (AI 호출·예산 가드 + 문제 은행 JSON 백업)
+- 버전: `0.3.3` (이미지 고아 파일 정리 + AI 예산 가드 + 문제 은행 JSON 백업)
 
 ## 지금 동작하는 것
 
@@ -50,10 +51,10 @@
   - 문제·정답·풀이·오개념·유사문제 편집
   - PNG·JPEG·WebP 이미지 업로드와 미리보기(로컬은 `.data/uploads`, 배포는 Firebase Storage)
   - 문제 은행 JSON 내보내기·가져오기(가져온 문제는 초안으로 저장)
+  - 사용하지 않는 이미지 dry-run 확인과 확인 후 정리
   - 새 문제 만들기, 복제, 공개/초안 전환, 학급 배정
 - 파일럿 분석 `/teacher/pilot`
-  - 과목별 AI 라벨 vs 교사 라벨 일치율(오류 유형·개념·정확 일치)
-  - 실제 측정에서는 예시 스캔을 기본 제외하고, 필요하면 화면에서 포함
+  - 과목별 AI 라벨 vs 교사 라벨 일치율(오류 유형·개념·정확 일치)  - 실제 측정에서는 예시 스캔을 기본 제외하고, 필요하면 화면에서 포함
   - AI 적용·규칙 폴백 분리, 교사 수정 건수
   - 질문·진단 평균 지연, 입력·출력 토큰, 단가 설정 시 예상 비용
   - AI 하루 호출·토큰·월 예산 한도와 도달 시 규칙 기반 자동 전환
@@ -70,6 +71,7 @@
   - 스캔·리포트 삭제
 - 학생 기록, 오류 분포, 배지, 스캔 이력
 - 학급별 CSV 내보내기
+- 설정 > 이미지 자료: 사용하지 않는 이미지 dry-run 확인과 확인 후 정리
 - 학급 필터(교사실 안에서 유지)
 - 업데이트 내역 모달
 
@@ -93,7 +95,7 @@
 - App Check(reCAPTCHA Enterprise)를 현재 **강제 적용** 중입니다. `/api/health`의 `appCheck`가 `true`입니다.
 - 매일 03:00(서울)에 만료 토큰과 30일 지난 스캔·리포트, 90일 지난 감사 로그를 정리합니다.
 - 교사 이메일로 학급·문제 62개·허용 목록을 넣는 Firestore 시드 스크립트가 있습니다.
-- 현재 배포: <https://wrong-answer-mri-wbmaker2.web.app> (0.3.2, 2026-12-03)
+- 현재 배포: <https://wrong-answer-mri-wbmaker2.web.app> (0.3.3, 2026-12-03)
 - AI 연결됨: `aiMode: ai`, 실제 AI 질문 2회 호출 확인 (입력 1,708·출력 649 토큰)
 - 교사 허용 목록: `ketarou85@gmail.com`, `ketarou85@dc.es.kr` (같은 교사 계정으로 연결)
 - 배포 모드에서는 학급 코드 목록을 공개하지 않습니다. 코드는 선생님이 직접 나눠 줍니다.
@@ -114,7 +116,7 @@ npm run dev
 ```bash
 npm run build            # 타입 검사 + 프로덕션 빌드
 npm run preview          # 빌드 결과 + 로컬 API 미리보기
-npm test                 # 앱·API·Firestore diff·보존·AI 검증 테스트 63개
+npm test                 # 앱·API·Firestore diff·보존·AI 검증 테스트 68개
 npm run build:functions  # Firebase Functions + Firestore 어댑터 빌드
 ```
 
@@ -216,6 +218,7 @@ server/
   store.ts          JSON 저장소 + Firestore 어댑터 지점
   analytics.ts      과목별 파일럿 일치율·지연·비용 집계
   aiBudget.ts       하루 호출·토큰·월 예산 한도 가드
+  imageCleanup.ts   사용하지 않는 이미지 후보 계산·삭제
   uploads.ts        이미지 업로드 저장소 (로컬·Firebase)
   externalAuth.ts   Firebase 신원 어댑터
   firestoreDiff.ts  Firestore 쓰기 계획
@@ -254,6 +257,7 @@ docs/
   AI_SETUP.md       AI 키 입력 가이드
   AI_EVAL.md        AI 평가 결과·교사 라벨 절차
   PILOT_PHASE2_PLAN.md 파일럿 2단계 구현 계획
+  IMAGE_CLEANUP_PLAN.md 이미지 고아 파일 정리 계획
   SUBJECT_EXPANSION.md 과목 확장 제안
   UPDATELOG.md      업데이트 내역
 ```
@@ -264,7 +268,7 @@ docs/
 npm test
 ```
 
-63개 테스트(8개 파일)가 다음을 확인합니다.
+68개 테스트(9개 파일)가 다음을 확인합니다.
 
 - 분수·소수·비율·단위·한국어 분수 답안 매칭
 - 분모 오개념 진단, 신뢰도 상한/상승, “모르겠어요” 반복 시 하향
@@ -282,6 +286,7 @@ npm test
 - 과목별 파일럿 집계: AI 적용/규칙 폴백 분리, 일치율, 지연, 토큰, 설정 단가 비용
 - 교사 라벨 저장·내보내기·초기화, 과목 불일치 라벨 거부
 - AI 호출·토큰·월 예산 한도, 한도 도달 시 규칙 기반 전환
+- 이미지 고아 후보 계산·유예 시간 보호·확인 후 삭제
 - 문제 은행 JSON 내보내기·가져오기, 가져온 문제 초안 저장
 - 이미지 업로드 권한·형식·크기·URL 검증, 가짜 이미지 거부
 - Firestore 변경분 쓰기: 최초 시드, 토큰 추가, 문서 삭제, 평가 라벨, 메타데이터

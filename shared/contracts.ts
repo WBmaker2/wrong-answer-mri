@@ -337,6 +337,35 @@ export interface AiBudgetStatus {
   reason: 'calls' | 'tokens' | 'cost' | null;
 }
 
+export interface UploadObject {
+  name: string;
+  size: number;
+  createdAt: string;
+}
+
+export interface OrphanImageInfo {
+  name: string;
+  size: number;
+  createdAt: string;
+  ageHours: number;
+}
+
+export interface ImageCleanupPreview {
+  generatedAt: string;
+  graceHours: number;
+  totalUploads: number;
+  referencedUploads: number;
+  orphanUploads: number;
+  recentProtected: number;
+  candidates: OrphanImageInfo[];
+}
+
+export interface ImageCleanupResult {
+  deleted: number;
+  failed: number;
+  failedNames: string[];
+}
+
 export interface ProblemExport {
   version: 1;
   exportedAt: string;

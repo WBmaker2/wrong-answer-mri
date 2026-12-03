@@ -12,6 +12,7 @@ let memory: Database | null = null;
 let studentToken = '';
 let teacherToken = '';
 const uploads = new Map<string, Buffer>();
+const uploadTimes = new Map<string, string>();
 
 async function request(
   path: string,
@@ -59,13 +60,22 @@ beforeAll(async () => {
   configureUploadStore({
     put: async ({ id, buffer, contentType }) => {
       const extension = contentType === 'image/png' ? 'png' : 'jpg';
-      uploads.set(`${id}.${extension}`, buffer);
-      return { url: `/api/uploads/${id}.${extension}` };
+      const name = `${id}.${extension}`;
+      uploads.set(name, buffer);
+      uploadTimes.set(name, new Date().toISOString());
+      return { url: `/api/uploads/${name}` };
     },
     get: async (id) => {
       const buffer = uploads.get(id);
       return buffer ? { buffer, contentType: id.endsWith('.png') ? 'image/png' : 'image/jpeg' } : null;
     },
+    list: async () =>
+      Array.from(uploads.entries()).map(([name, buffer]) => ({
+        name,
+        size: buffer.length,
+        createdAt: uploadTimes.get(name) ?? new Date().toISOString(),
+      })),
+    delete: async (name) => uploads.delete(name),
   });
 
   configureExternalAuth({
@@ -324,6 +334,41 @@ describe('firebase-auth API bridge', () => {
     });
     expect(rejected.status).toBe(400);
     expect(rejected.json.error.code).toBe('INVALID_IMAGE');
+  });
+
+  it('previews and cleans orphan images only with confirmation', async () => {
+    for (const name of uploads.keys()) {
+      uploadTimes.set(name, '2026-11-01T00:00:00.000Z');
+    }
+    const preview = await request('/api/teacher/images/orphans?graceHours=24', {
+      token: teacherToken,
+    });
+    expect(preview.status).toBe(200);
+    expect(preview.json.totalUploads).toBe(2);
+    expect(preview.json.referencedUploads).toBe(0);
+    expect(preview.json.candidates).toHaveLength(2);
+
+    const rejected = await request('/api/teacher/images/orphans/cleanup', {
+      method: 'POST',
+      token: teacherToken,
+      body: { graceHours: 24 },
+    });
+    expect(rejected.status).toBe(400);
+    expect(rejected.json.error.code).toBe('CONFIRM_REQUIRED');
+
+    const cleaned = await request('/api/teacher/images/orphans/cleanup', {
+      method: 'POST',
+      token: teacherToken,
+      body: { confirm: true, graceHours: 24 },
+    });
+    expect(cleaned.status).toBe(200);
+    expect(cleaned.json.deleted).toBe(2);
+    expect(cleaned.json.failed).toBe(0);
+
+    const after = await request('/api/teacher/images/orphans?graceHours=24', {
+      token: teacherToken,
+    });
+    expect(after.json.totalUploads).toBe(0);
   });
 
   it('maps an additional teacher email to the same account', async () => {
