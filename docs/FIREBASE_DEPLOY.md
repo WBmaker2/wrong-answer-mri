@@ -22,7 +22,7 @@
 - App Check: reCAPTCHA Enterprise 사이트 키 등록·강제 적용 완료
 - AI: `aiMode: ai` (DeepSeek V4.1 Flash), 실제 AI 질문 2회 호출 확인
 - 보존 정리: `cleanupExpired` 함수가 매일 03:00(서울)에 실행
-- 교사 허용 목록: `ketarou85@gmail.com`, `ketarou85@dc.es.kr`
+- 교사 허용 목록: `<관리자 이메일>`, `<학교 이메일>`
   - 두 이메일은 같은 교사 UID와 학급 4개를 공유합니다.
   - 학교 계정은 Google 비밀번호 입력이 필요해 자동 스모크에서는 Gmail 계정으로 확인했습니다.
 - 배포 모드에서는 `/api/public/classrooms`가 빈 목록을 돌려주고, 입장 화면에 학급 코드 목록을 노출하지 않습니다.
