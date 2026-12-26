@@ -1,5 +1,35 @@
 # 변경 기록
 
+## 0.4.2 — 2026-12-20
+
+- 0.4.2를 Firebase Hosting·Functions에 배포했습니다: <https://wrong-answer-mri-wbmaker2.web.app>
+- 로그인 팝업에 **연결 확인** 버튼을 추가했습니다. 저장 전에 Gemini API 키와 모델 사용 가능 여부를 확인하고 성공·실패 결과를 팝업 안에 표시합니다.
+- 키를 확인만 하는 `POST /api/teacher/gemini-key/verify` 경로를 추가했습니다. 이 경로는 키를 저장하거나 로그인하지 않습니다.
+- 연결 확인 테스트를 추가해 전체 74개(10개 파일) 테스트가 통과했습니다.
+- 버전을 0.4.2로 올렸습니다.
+
+## 0.4.1 — 2026-12-20
+
+- 0.4.1을 Firebase Hosting·Functions에 배포했습니다: <https://wrong-answer-mri-wbmaker2.web.app>
+- `/login`의 Google 로그인을 제거하고 **제미나이 API key 입력** 버튼으로 바꿨습니다.
+- 버튼 클릭 시 오버레이 팝업에서 제미나이 API key 입력 방법을 안내하고, AI Studio API 키 발급 페이지로 바로 이동하는 링크 버튼을 추가했습니다.
+- Gemini API key 확인 후 교사실에 들어가는 `/teacher/gemini-login` 경로를 추가했습니다. 로그인한 키는 교사 계정에 연결됩니다.
+- 교사 Google 로그인 엔드포인트·허용 목록 검사·클라이언트 Google 로그인 코드를 제거했습니다. 학생 익명 로그인은 유지합니다.
+- 이전 OpenCode 키 연결을 프로젝트와 배포 환경에서 제거했습니다.
+- 테스트를 정리해 전체 73개(10개 파일)가 통과했습니다.
+- 버전을 0.4.1로 올렸습니다.
+
+## 0.4.0 — 2026-12-20
+
+- 0.4.0을 Firebase Hosting·Functions에 배포했습니다: <https://wrong-answer-mri-wbmaker2.web.app>
+- OpenCode·DeepSeek 공용 AI 키 연결을 제거하고 교사별 BYOK Gemini 3.5 Flash-Lite로 전환했습니다.
+- 교사 설정에 **내 Gemini API 키** 연결·교체·해제 UI를 추가했습니다. 저장 전에 Google Gemini API에서 키와 모델 사용 가능 여부를 확인합니다.
+- 연결한 키는 그 교사가 담당한 학급 학생 스캔에만 사용하며, 학생 화면·API 응답에는 키 원문을 내보내지 않고 끝자리만 표시합니다.
+- 키가 없거나 실패하면 규칙 기반으로 자동 폴백하고, 스캔 상세에 폴백 사유를 표시합니다.
+- AI 사용량·호출 한도·예상 비용을 교사별 키 기준으로 집계합니다.
+- Gemini 요청 형식·키 확인·BYOK 연결/해제·암호화 저장·교사별 한도 테스트를 추가해 전체 테스트가 75개(10개 파일)가 됐습니다.
+- 버전을 0.4.0으로 올렸습니다.
+
 ## 0.3.3 — 2026-12-03
 
 - 0.3.3을 Firebase Hosting·Functions·Storage에 배포했습니다: <https://wrong-answer-mri-wbmaker2.web.app>

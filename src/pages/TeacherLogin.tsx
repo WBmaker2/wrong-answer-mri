@@ -1,18 +1,16 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import type { GeminiKeyVerifyResponse } from '../../shared/contracts';
 import { PublicFooter, PublicHeader } from '../components/ui/Shell';
 import { Button, buttonClass } from '../components/ui/Button';
+import { Dialog } from '../components/ui/Dialog';
 import { Icon } from '../components/Icon';
 import { api, setSession } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import {
-  firebaseAuthErrorCode,
-  firebaseConfigured,
-  firebaseIdToken,
-  signInTeacherWithGoogle,
-  signOutFirebase,
-} from '../lib/firebase';
+import { firebaseConfigured } from '../lib/firebase';
 import { useDocumentTitle, useScrollTop } from '../lib/utils';
+
+const AI_STUDIO_KEY_URL = 'https://aistudio.google.com/app/apikey';
 
 const FEATURES = [
   {
@@ -40,10 +38,17 @@ const FEATURES = [
 export default function TeacherLogin() {
   useDocumentTitle('교사실 들어가기');
   useScrollTop();
-  const firebaseReady = firebaseConfigured();
+  const localMode = !firebaseConfigured();
   const [code, setCode] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const [codeLoading, setCodeLoading] = useState(false);
+  const [keyDialogOpen, setKeyDialogOpen] = useState(false);
+  const [geminiKey, setGeminiKey] = useState('');
+  const [keyError, setKeyError] = useState<string | null>(null);
+  const [keyLoading, setKeyLoading] = useState(false);
+  const [verifyLoading, setVerifyLoading] = useState(false);
+  const [verifyResult, setVerifyResult] = useState<GeminiKeyVerifyResponse | null>(null);
+  const [verifyError, setVerifyError] = useState<string | null>(null);
   const { refresh } = useAuth();
   const navigate = useNavigate();
 
@@ -58,14 +63,87 @@ export default function TeacherLogin() {
     navigate('/teacher');
   }
 
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault();
-    setError(null);
-    if (!code.trim()) {
-      setError('교사 확인 코드를 입력해 주세요.');
+  function openKeyDialog() {
+    setKeyError(null);
+    setVerifyResult(null);
+    setVerifyError(null);
+    setKeyDialogOpen(true);
+  }
+
+  function closeKeyDialog() {
+    if (!keyLoading && !verifyLoading) setKeyDialogOpen(false);
+  }
+
+  function handleGeminiKeyChange(next: string) {
+    setGeminiKey(next);
+    setKeyError(null);
+    setVerifyResult(null);
+    setVerifyError(null);
+  }
+
+  async function handleVerifyKey() {
+    setKeyError(null);
+    setVerifyResult(null);
+    setVerifyError(null);
+    const apiKey = geminiKey.trim();
+    if (apiKey.length < 8) {
+      setVerifyError('제미나이 API key를 입력해 주세요.');
       return;
     }
-    setLoading(true);
+    setVerifyLoading(true);
+    try {
+      const response = await api<GeminiKeyVerifyResponse>('/teacher/gemini-key/verify', {
+        method: 'POST',
+        body: { apiKey },
+        token: null,
+      });
+      setVerifyResult(response);
+    } catch (caught) {
+      setVerifyError(
+        caught instanceof Error ? caught.message : '제미나이 API key 연결을 확인하지 못했어요.',
+      );
+    } finally {
+      setVerifyLoading(false);
+    }
+  }
+
+  async function handleGeminiLogin(event: FormEvent) {
+    event.preventDefault();
+    setKeyError(null);
+    const apiKey = geminiKey.trim();
+    if (apiKey.length < 8) {
+      setKeyError('제미나이 API key를 입력해 주세요.');
+      return;
+    }
+    setKeyLoading(true);
+    try {
+      const response = await api<{ token: string }>('/teacher/gemini-login', {
+        method: 'POST',
+        body: { apiKey },
+        token: null,
+      });
+      setGeminiKey('');
+      setVerifyResult(null);
+      setVerifyError(null);
+      setKeyDialogOpen(false);
+      enterTeacher(response.token);
+    } catch (caught) {
+      setKeyError(
+        caught instanceof Error ? caught.message : '제미나이 API key를 확인하지 못했어요.',
+      );
+    } finally {
+      setKeyLoading(false);
+    }
+  }
+
+  async function handleCodeSubmit(event: FormEvent) {
+    event.preventDefault();
+    setCodeError(null);
+    if (!code.trim()) {
+      setCodeError('교사 확인 코드를 입력해 주세요.');
+      return;
+    }
+    setCodeLoading(true);
     try {
       const response = await api<{ token: string }>('/teacher/login', {
         method: 'POST',
@@ -74,39 +152,9 @@ export default function TeacherLogin() {
       });
       enterTeacher(response.token);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : '로그인하지 못했어요.');
+      setCodeError(caught instanceof Error ? caught.message : '로그인하지 못했어요.');
     } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleGoogleLogin() {
-    setError(null);
-    setLoading(true);
-    try {
-      await signInTeacherWithGoogle();
-      const idToken = await firebaseIdToken(true);
-      if (!idToken) {
-        throw new Error('로그인 정보를 가져오지 못했어요. 다시 시도해 주세요.');
-      }
-      const response = await api<{ token: string }>('/teacher/firebase-login', {
-        method: 'POST',
-        token: idToken,
-        body: {},
-      });
-      enterTeacher(response.token);
-    } catch (caught) {
-      const authCode = firebaseAuthErrorCode(caught);
-      if (authCode === 'auth/popup-closed-by-user' || authCode === 'auth/cancelled-popup-request') {
-        setError('로그인을 취소했어요.');
-      } else if (authCode === 'auth/operation-not-allowed') {
-        setError('Google 로그인이 Firebase 콘솔에서 켜져 있는지 확인해 주세요.');
-      } else {
-        setError(caught instanceof Error ? caught.message : 'Google 로그인에 실패했어요.');
-      }
-      void signOutFirebase();
-    } finally {
-      setLoading(false);
+      setCodeLoading(false);
     }
   }
 
@@ -123,84 +171,76 @@ export default function TeacherLogin() {
               <span className="eyebrow">교사실</span>
               <h1>우리 반의 오류 지도를 펼쳐 보세요.</h1>
               <p>
-                {firebaseReady
-                  ? '승인된 학교 Google 계정으로 들어가면 학급 대시보드, 문제 은행, 학생 스캔을 볼 수 있어요.'
-                  : '교사 확인 코드로 들어가면 학급 대시보드, 문제 은행, 학생 스캔을 볼 수 있어요. 체험용 학급과 수학·과학·국어·사회 문제 62개가 준비되어 있습니다.'}
+                제미나이 API key를 입력하면 학급 대시보드, 문제 은행, 학생 스캔을 볼 수
+                있어요. 키는 Google AI Studio에서 발급받고, 이 반 학생들의 AI 질문·진단에
+                사용돼요.
               </p>
             </div>
 
-            {firebaseReady ? (
-              <div className="firebase-login">
-                <Button
-                  size="lg"
-                  full
-                  pulse
-                  loading={loading}
-                  icon="user"
-                  onClick={handleGoogleLogin}
-                >
-                  학교 Google 계정으로 로그인
-                </Button>
-                {error ? (
-                  <div className="form-error" role="alert">
-                    <Icon name="alert" size={17} />
-                    <span>{error}</span>
-                  </div>
-                ) : null}
-                <p className="firebase-login__note">
-                  <Icon name="shield" size={14} />
-                  승인된 교사만 들어갈 수 있어요. 계정이 없다면 학교 관리자에게 허용 목록
-                  추가를 요청해 주세요.
-                </p>
-              </div>
-            ) : (
-              <form className="login-form" onSubmit={handleSubmit} noValidate>
-                <label className="field">
-                  <span className="field__label">교사 확인 코드</span>
-                  <span className="field__input-wrap field__input-wrap--code">
-                    <Icon name="lock" size={18} />
-                    <input
-                      type="password"
-                      value={code}
-                      onChange={(event) => setCode(event.target.value)}
-                      placeholder="교사 확인 코드"
-                      autoComplete="current-password"
-                      aria-describedby="teacher-code-help"
-                    />
-                  </span>
-                  <span id="teacher-code-help" className="field__hint">
-                    체험용 코드는 <code>MRI-TEACHER</code>예요.
-                  </span>
-                </label>
+            <div className="gemini-login">
+              <Button size="lg" full pulse icon="key" onClick={openKeyDialog}>
+                제미나이 API key 입력
+              </Button>
+              <p className="firebase-login__note">
+                <Icon name="shield" size={14} />
+                키는 서버에 안전하게 보관되고 학생 화면에는 보이지 않아요. 키가 없어도
+                스캔·리포트·재검사는 규칙 기반으로 동작해요.
+              </p>
+            </div>
 
-                {error ? (
-                  <div className="form-error" role="alert">
-                    <Icon name="alert" size={17} />
-                    <span>{error}</span>
-                  </div>
-                ) : null}
+            {localMode ? (
+              <>
+                <div className="login-card__divider">
+                  <span>로컬 체험용</span>
+                </div>
+                <form className="login-form login-form--compact" onSubmit={handleCodeSubmit} noValidate>
+                  <label className="field">
+                    <span className="field__label">교사 확인 코드</span>
+                    <span className="field__input-wrap field__input-wrap--code">
+                      <Icon name="lock" size={18} />
+                      <input
+                        type="password"
+                        value={code}
+                        onChange={(event) => setCode(event.target.value)}
+                        placeholder="교사 확인 코드"
+                        autoComplete="current-password"
+                        aria-describedby="teacher-code-help"
+                      />
+                    </span>
+                    <span id="teacher-code-help" className="field__hint">
+                      체험용 코드는 <code>MRI-TEACHER</code>예요.
+                    </span>
+                  </label>
 
-                <Button
-                  type="submit"
-                  size="lg"
-                  full
-                  pulse
-                  loading={loading}
-                  iconRight="arrow-right"
-                >
-                  교사실 들어가기
-                </Button>
+                  {codeError ? (
+                    <div className="form-error" role="alert">
+                      <Icon name="alert" size={17} />
+                      <span>{codeError}</span>
+                    </div>
+                  ) : null}
 
-                <button
-                  type="button"
-                  className="demo-code-fill"
-                  onClick={() => setCode('MRI-TEACHER')}
-                >
-                  <Icon name="wand" size={15} />
-                  체험용 코드 채우기
-                </button>
-              </form>
-            )}
+                  <Button
+                    type="submit"
+                    variant="secondary"
+                    size="md"
+                    full
+                    loading={codeLoading}
+                    iconRight="arrow-right"
+                  >
+                    교사 확인 코드로 입장
+                  </Button>
+
+                  <button
+                    type="button"
+                    className="demo-code-fill"
+                    onClick={() => setCode('MRI-TEACHER')}
+                  >
+                    <Icon name="wand" size={15} />
+                    체험용 코드 채우기
+                  </button>
+                </form>
+              </>
+            ) : null}
 
             <div className="login-card__divider">
               <span>학생으로 입장하려면</span>
@@ -215,9 +255,8 @@ export default function TeacherLogin() {
 
             <p className="login-card__note">
               <Icon name="shield" size={14} />
-              {firebaseReady
-                ? '교사 계정은 학교 Google 계정과 교사 허용 목록으로 확인해요.'
-                : '교사 확인 코드는 체험용이에요. 배포 환경에서는 학교 Google 계정으로 연결할 수 있어요.'}
+              제미나이 API key는 Google AI Studio에서 무료로 발급받을 수 있어요. AI 응답이
+              실패하면 규칙 기반 진단으로 자동 전환해요.
             </p>
           </section>
 
@@ -244,16 +283,20 @@ export default function TeacherLogin() {
             <div className="teacher-login-side__demo">
               <div>
                 <span className="mono-label">
-                  {firebaseReady ? '교사 로그인' : '체험용 교사실'}
+                  {localMode ? '체험용 교사실' : '교사 입장'}
                 </span>
-                <p>{firebaseReady ? '학교 Google 계정 · 허용 목록' : '3학년 1반 · 4학년 3반 · 5학년 2반 · 6학년 1반'}</p>
+                <p>
+                  {localMode
+                    ? '3학년 1반 · 4학년 3반 · 5학년 2반 · 6학년 1반'
+                    : '제미나이 API key · BYOK'}
+                </p>
               </div>
               <div>
                 <span className="mono-label">준비된 것</span>
                 <p>
-                  {firebaseReady
-                    ? '학급 대시보드 · 문제 은행 · 회복 기록'
-                    : '수학·과학·국어·사회 문제 62개 · 예시 스캔 8개 · 회복 기록'}
+                  {localMode
+                    ? '수학·과학·국어·사회 문제 62개 · 예시 스캔 8개 · 회복 기록'
+                    : '학급 대시보드 · 문제 은행 · 회복 기록'}
                 </p>
               </div>
             </div>
@@ -261,6 +304,118 @@ export default function TeacherLogin() {
         </div>
       </main>
       <PublicFooter />
+
+      <Dialog
+        open={keyDialogOpen}
+        onClose={closeKeyDialog}
+        title="제미나이 API key를 입력해 주세요"
+        description="Google AI Studio에서 발급받은 Gemini API 키를 넣으면 교사실로 들어가고, 이 반 학생 스캔의 AI 질문·진단에 바로 사용돼요."
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              onClick={closeKeyDialog}
+              disabled={keyLoading || verifyLoading}
+            >
+              닫기
+            </Button>
+            <Button
+              type="submit"
+              form="gemini-login-form"
+              pulse
+              loading={keyLoading}
+              disabled={verifyLoading}
+              icon="key"
+            >
+              이 key로 교사실 들어가기
+            </Button>
+          </>
+        }
+      >
+        <div className="gemini-key-dialog">
+          <div className="gemini-key-dialog__guide">
+            <strong>아직 제미나이 API key가 없나요?</strong>
+            <p>
+              아래 버튼을 누르면 Google AI Studio의 API 키 발급 페이지가 새 탭에서 열려요.{' '}
+              <b>Create API key</b>를 눌러 키를 만든 뒤 복사해 주세요.
+            </p>
+            <a
+              href={AI_STUDIO_KEY_URL}
+              target="_blank"
+              rel="noreferrer"
+              className={buttonClass({ variant: 'secondary', size: 'md', full: true })}
+            >
+              <Icon name="external" size={16} />
+              AI Studio에서 제미나이 API key 발급받기
+            </a>
+          </div>
+          <form
+            id="gemini-login-form"
+            className="gemini-key-dialog__form"
+            onSubmit={handleGeminiLogin}
+            noValidate
+          >
+            <label className="field" htmlFor="login-gemini-key">
+              <span className="field__label">제미나이 API key</span>
+              <span className="field__input-wrap">
+                <Icon name="key" size={18} />
+                <input
+                  id="login-gemini-key"
+                  type="password"
+                  value={geminiKey}
+                  onChange={(event) => handleGeminiKeyChange(event.target.value)}
+                  placeholder="AIza..."
+                  autoComplete="off"
+                  spellCheck={false}
+                  maxLength={300}
+                  aria-describedby="login-gemini-key-help"
+                />
+              </span>
+              <span id="login-gemini-key-help" className="field__hint">
+                입력한 키는 Google Gemini API에서 확인한 뒤 저장돼요. 잘못된 키는 저장되지
+                않아요.
+              </span>
+            </label>
+            <div className="gemini-key-dialog__verify">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                icon="check-circle"
+                loading={verifyLoading}
+                disabled={keyLoading || geminiKey.trim().length < 8}
+                onClick={() => void handleVerifyKey()}
+              >
+                연결 확인
+              </Button>
+              <span className="gemini-key-dialog__verify-hint">
+                저장하기 전에 키가 Gemini API에 잘 연결되는지 먼저 확인해요.
+              </span>
+            </div>
+            {verifyResult ? (
+              <div className="gemini-key-verify-result" role="status" aria-live="polite">
+                <Icon name="check-circle" size={17} />
+                <span>
+                  연결됐어요 · <b className="mono">{verifyResult.model}</b> 사용 가능 (키
+                  끝자리 <b className="mono">{verifyResult.keyHint}</b>)
+                </span>
+              </div>
+            ) : null}
+            {verifyError ? (
+              <div className="form-error" role="alert">
+                <Icon name="alert" size={17} />
+                <span>{verifyError}</span>
+              </div>
+            ) : null}
+            {keyError ? (
+              <div className="form-error" role="alert">
+                <Icon name="alert" size={17} />
+                <span>{keyError}</span>
+              </div>
+            ) : null}
+          </form>
+        </div>
+      </Dialog>
     </div>
   );
 }

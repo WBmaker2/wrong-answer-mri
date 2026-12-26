@@ -4,7 +4,7 @@
 
 로컬 `npm run dev`는 지금처럼 교사 확인 코드와 체험 학생으로 동작합니다. 배포 환경에서는 다음이 자동으로 바뀝니다.
 
-- 교사: **Google 로그인 + 교사 허용 목록**
+- 교사: **Gemini API key(BYOK) 입력 로그인 + 오버레이 안내 팝업**
 - 학생: **Firebase 익명 로그인 + 학급 코드**
 - 교사 확인 코드와 체험 학생 입장: **비활성화**
 - 데이터: `.data/mri.json` → **Firestore**
@@ -13,18 +13,17 @@
 
 > 0.3.0의 교사 라벨 평가·파일럿 분석·이미지 업로드는 로컬에서 검증했습니다. 배포에 반영하려면 Storage를 사용 설정하고, 새 이미지 문제를 위해 시드를 다시 실행한 뒤 `npm run deploy`를 실행하세요.
 
-## 현재 배포 상태 (2026-12-03)
+## 현재 배포 상태 (2026-12-20)
 
 - 주소: <https://wrong-answer-mri-wbmaker2.web.app>
 - Firebase 프로젝트: `wrong-answer-mri-wbmaker2` (Firestore `asia-northeast3`)
 - Functions 런타임: **Node.js 22** (`firebase.json`)
-- `/api/health`: `authMode: firebase`, `appCheck: true`, `codeLogin: false`, `demo: false`
+- `/api/health`: `authMode: firebase`, `appCheck: true`, `codeLogin: false`, `demo: false`, `byok: true`
 - App Check: reCAPTCHA Enterprise 사이트 키 등록·강제 적용 완료
-- AI: `aiMode: ai` (DeepSeek V4.1 Flash), 실제 AI 질문 2회 호출 확인
+- AI: 교사별 BYOK Gemini 3.5 Flash-Lite (`/api/health`의 `byok: true`, `aiProvider: gemini`). 교사가 `/login` 또는 설정에서 자기 키를 연결하면 해당 학급 스캔에 AI가 적용됩니다.
 - 보존 정리: `cleanupExpired` 함수가 매일 03:00(서울)에 실행
-- 교사 허용 목록: `ketarou85@gmail.com`, `ketarou85@dc.es.kr`
-  - 두 이메일은 같은 교사 UID와 학급 4개를 공유합니다.
-  - 학교 계정은 Google 비밀번호 입력이 필요해 자동 스모크에서는 Gmail 계정으로 확인했습니다.
+- 교사 입장: `/login`의 **제미나이 API key 입력** 버튼 → 오버레이 팝업에서 키 입력 또는 AI Studio 발급 페이지로 이동
+- Google 교사 로그인은 제거했습니다. 학생 입장에는 Firebase 익명 로그인이 계속 쓰입니다.
 - 배포 모드에서는 `/api/public/classrooms`가 빈 목록을 돌려주고, 입장 화면에 학급 코드 목록을 노출하지 않습니다.
 - 실제 스모크 확인: 익명 학생 입장 → 스캔 3턴 → 리포트 → 유사문제 회복 → 교사 대시보드 반영
 - 스모크 확인 후 테스트 학생·스캔·리포트·토큰은 정리했습니다. 현재 학생 0명, 스캔 0건입니다.
@@ -58,8 +57,8 @@ Firestore 컬렉션:
 | `reports` | MRI 리포트 |
 | `aiUsage` | AI 사용량 |
 | `auditLogs` | 감사 로그 |
+| `aiCredentials` | 교사별 암호화된 Gemini API 키 |
 | `system/mriMeta` | 케이스 번호·생성일 |
-| `system/teacherAllowlist` | 교사 허용 목록 |
 
 `firestore.rules`는 모든 클라이언트 직접 접근을 거부합니다. 브라우저는 반드시 `/api/**`를 거칩니다.
 
@@ -86,14 +85,12 @@ firebase login
 
 ## 2. 인증 설정
 
-Firebase Console → **Authentication** → **Sign-in method**에서 두 공급자를 켭니다.
+Firebase Console → **Authentication** → **Sign-in method**에서 **Anonymous** 공급자를 켭니다. 학생 입장에 쓰입니다.
 
-- **Google**: 교사 로그인
 - **Anonymous**: 학생 입장
+- 교사는 Google 로그인 대신 `/login`에서 Gemini API 키를 입력해 들어갑니다.
 
 **Authorized domains**에 Hosting 도메인(`<project>.web.app`, 사용자 도메인)을 추가합니다.
-
-> 교사는 Google 계정의 이메일이 `system/teacherAllowlist` 또는 `MRI_TEACHER_EMAILS`에 있어야 합니다.
 
 ## 3. Firestore
 
@@ -137,7 +134,6 @@ MRI_ALLOW_DEMO=0
 MRI_REQUIRE_FIREBASE_IDENTITY=1
 MRI_SEED_SAMPLES=0
 MRI_ENFORCE_APP_CHECK=0
-MRI_TEACHER_EMAILS=teacher@school.kr
 MRI_AI_DAILY_CALL_LIMIT=1000
 MRI_AI_DAILY_TOKEN_LIMIT=2000000
 # MRI_AI_MONTHLY_COST_LIMIT_USD=10
@@ -146,23 +142,21 @@ MRI_ORPHAN_GRACE_HOURS=24
 ```
 
 - `MRI_ALLOW_CODE_LOGIN=0`, `MRI_ALLOW_DEMO=0`은 Functions 진입점에서도 강제됩니다.
-- `MRI_TEACHER_EMAILS`는 Firestore 허용 목록을 쓰기 전의 보조 수단입니다. 쉼표로 구분합니다.
 - `MRI_AI_DAILY_CALL_LIMIT`·`MRI_AI_DAILY_TOKEN_LIMIT`·`MRI_AI_MONTHLY_COST_LIMIT_USD`는 AI 안전장치입니다. `0` 또는 빈 값은 해당 한도를 끕니다. 월 비용 한도는 토큰 단가가 설정된 경우에만 동작합니다.
 - `MRI_AUTO_CLEANUP_ORPHAN_IMAGES=1`이면 매일 03:30(서울)에 고아 이미지를 자동 정리합니다. 기본은 `0`입니다. 먼저 `/teacher/settings`에서 dry-run 후보를 확인하세요.
-- `MRI_ALLOW_ANY_TEACHER=1`은 확인된 모든 Google 계정을 허용합니다. **운영에서는 사용하지 마세요.**
 
-AI를 사용할 때만 Secret Manager에 키를 넣고, 배포 시 `MRI_ENABLE_AI=1`로 시크릿을 바인딩합니다. 키 입력은 [`AI_SETUP.md`](AI_SETUP.md)를 참고하세요.
+AI는 교사가 `/login` 또는 설정 화면에서 자기 Gemini API 키를 연결하는 BYOK 방식입니다. 서버 공용 AI 키는 두지 않으며, Functions는 교사 키를 암호화해 저장하기 위해 `MRI_CREDENTIAL_SECRET` 시크릿을 사용합니다. 키 연결 방법은 [`AI_SETUP.md`](AI_SETUP.md)를 참고하세요.
 
 ```bash
-firebase functions:secrets:set OPENCODE_API_KEY --project <project>
-MRI_ENABLE_AI=1 npm run deploy:functions
+firebase functions:secrets:set MRI_CREDENTIAL_SECRET --project <project>
+npm run deploy
 ```
 
-AI를 쓰지 않으면 `MRI_ENABLE_AI`를 비워 두면 됩니다. 이때는 규칙 기반 진단으로 동작합니다.
+`MRI_CREDENTIAL_SECRET`이 없으면 Functions 배포 시 secret 오류가 납니다. 교사가 키를 연결하지 않은 학급은 규칙 기반 진단으로 동작합니다.
 
 ## 6. Firestore 시드
 
-교사 Google 이메일로 학급·문제 은행·허용 목록을 한 번에 넣습니다.
+교사 이메일로 학급·문제 은행을 한 번에 넣습니다.
 
 먼저 Admin SDK가 사용할 수 있는 자격 증명을 준비합니다.
 
@@ -176,30 +170,29 @@ gcloud auth application-default login
 ```bash
 npm run seed:cloud -- \
   --project <project-id> \
-  --teacher-email teacher@school.kr \
+  --teacher-email teacher@school.example.com \
   --teacher-name "김탐구"
 ```
 
-학교 계정과 개인 계정을 함께 쓰려면 추가 이메일을 붙입니다. 두 이메일은 같은 교사 UID로 연결됩니다.
+추가 이메일을 함께 저장하려면 `--additional-teacher-emails`를 붙일 수 있습니다.
 
 ```bash
 npm run seed:cloud -- \
   --project <project-id> \
-  --teacher-email teacher@gmail.com \
-  --additional-teacher-emails teacher@school.kr \
+  --teacher-email teacher@example.com \
+  --additional-teacher-emails teacher@school.example.com \
   --teacher-name "김탐구"
 ```
 
-- 기본은 **깨끗한 시드**입니다. 학급 4개, 문제 62개, 답안 키 62개, 교사 1명, 허용 목록 1명. 예시 스캔은 없습니다.
+- 기본은 **깨끗한 시드**입니다. 학급 4개, 문제 62개, 답안 키 62개, 교사 1명. 예시 스캔은 없습니다.
 - 예시 스캔까지 넣으려면 `--with-samples`를 붙입니다. 화면을 바로 둘러볼 때 유용합니다.
 - 기존 컬렉션을 지우고 다시 넣으려면 `--reset`을 붙입니다. **운영 데이터가 있는 프로젝트에서는 주의하세요.**
-- 시드하지 않고 첫 API 요청이 들어오면 데모 교사(`teacher-kim`) 기준의 자동 시드가 생성됩니다. Google 교사는 그 학급을 볼 수 없으므로, 배포 전에 위 시드를 실행하는 것을 권장합니다.
+- 시드하지 않고 첫 API 요청이 들어오면 데모 교사(`teacher-kim`) 기준의 자동 시드가 생성됩니다. 배포 전에 위 시드를 실행해 학급·문제를 준비하는 것을 권장합니다.
 
 ### 시드가 하는 일
 
 - 교사 UID를 이메일 기반 결정적 값으로 만듭니다.
 - 4개 학급과 62개 문제의 `teacherId`를 그 교사로 바꿉니다.
-- `system/teacherAllowlist`에 이메일을 넣습니다.
 - `system/mriMeta`에 케이스 번호를 넣습니다.
 - 기존 배포에 다시 실행하면 문제·답안 키만 갱신하고 기존 케이스 번호·학생·스캔·교사 라벨은 유지합니다.
 - `problemAnswers`는 교사 화면에서도 Functions를 통해서만 읽힙니다.
@@ -261,11 +254,13 @@ npm run deploy:storage
   "demo": false,
   "appCheck": true,
   "imageUpload": true,
-  "uploadStorage": "firebase-storage"
+  "uploadStorage": "firebase-storage",
+  "byok": true,
+  "aiProvider": "gemini"
 }
 ```
 
-2. `/login`에서 허용 목록에 넣은 Google 계정으로 로그인합니다.
+2. `/login`에서 **제미나이 API key 입력** 버튼을 누르고, 오버레이 팝업에서 Gemini API 키를 입력해 교사실에 들어갑니다.
 3. 대시보드에 시드한 학급 4개와 문제 62개가 보이는지 확인합니다.
 4. `/join`에서 학급 코드(`MRI-5-2` 등)와 별명으로 입장합니다.
 5. 교사 확인 코드(`/api/teacher/login`)와 체험 학생(`/api/demo/student`)이 403인지 확인합니다.
@@ -283,7 +278,7 @@ npm run deploy:storage
 
 > 현재 배포는 1~5를 모두 적용했습니다. 로컬 개발과 에뮬레이터는 App Check를 건너뜁니다. 운영 도메인에서만 SDK가 초기화됩니다.
 >
-> App Check를 켠 뒤에는 `/join`에서 익명 학생 입장과 `/login`의 Google 교사 로그인을 각각 확인하세요. 토큰 생성이 실패하면 Functions를 `MRI_ENFORCE_APP_CHECK=0`으로 되돌려 먼저 원인을 찾습니다.
+> App Check를 켠 뒤에는 `/join`에서 익명 학생 입장과 `/login`의 Gemini API 키 교사 입장을 각각 확인하세요. 토큰 생성이 실패하면 Functions를 `MRI_ENFORCE_APP_CHECK=0`으로 되돌려 먼저 원인을 찾습니다.
 
 ## 10. 로컬 에뮬레이터
 
@@ -310,35 +305,34 @@ node functions/scripts/seed.mjs \
   --reset
 ```
 
-에뮬레이터에서는 `MRI_ALLOW_ANY_TEACHER=1`를 쓰거나, 시드가 넣은 허용 목록을 그대로 사용합니다. Auth 에뮬레이터에서 확인된 Google 테스트 사용자를 만든 뒤 ID 토큰으로 `/api/teacher/firebase-login`을 호출해 전체 흐름을 확인할 수 있습니다.
+에뮬레이터에서는 `/login`의 Gemini API 키 입력 또는 로컬 교사 확인 코드(`/api/teacher/login`)로 교사 흐름을 확인할 수 있습니다.
 
 > 이 저장소의 자동 테스트는 Firebase Admin 없이 **인증 브리지 목 어댑터**와 **Firestore 쓰기 계획**을 검증합니다. 실제 에뮬레이터/프로젝트 스모크는 배포 전에 한 번 더 실행하세요.
 
 ## 11. 보안·운영 메모
 
 - **답안 키:** `problemAnswers`는 Admin SDK만 읽습니다. 학생·교사 클라이언트 번들에 포함되지 않습니다.
-- **세션 토큰:** Google/익명 ID 토큰을 확인한 뒤 발급하는 로컬 세션 토큰입니다. 계정당 최근 20개만 유지하고, 발급 후 30일이 지나면 거부합니다. 기존 `expiresAt`이 없는 토큰은 `createdAt` 기준으로 만료를 계산합니다.
-- **교사 권한:** 허용 목록 + 자기 학급 확인. 교사가 다른 학급 세션을 읽거나 수정할 수 없습니다.
+- **세션 토큰:** 교사는 Gemini API 키 확인 뒤, 학생은 익명 Firebase ID 토큰 확인 뒤 발급하는 로컬 세션 토큰입니다. 계정당 최근 20개만 유지하고, 발급 후 30일이 지나면 거부합니다. 기존 `expiresAt`이 없는 토큰은 `createdAt` 기준으로 만료를 계산합니다.
+- **교사 권한:** Gemini API 키 확인 + 자기 학급 확인. 교사가 다른 학급 세션을 읽거나 수정할 수 없습니다.
 - **학생 권한:** 자기 세션만 읽습니다. 모든 쓰기는 Functions를 통합니다.
 - **로그:** 학생 풀이 원문은 로그에 남기지 않습니다. 현재 서버는 오류 이름·상태 코드 중심으로 기록합니다.
 - **보존:** 스캔·리포트·AI 사용량은 30일, 감사 로그는 90일 뒤 자동 삭제합니다. `cleanupExpired` 함수가 매일 03:00(서울)에 실행되며, 교사는 스캔 상세에서 즉시 삭제할 수도 있습니다.
 - **정리 확인:** Cloud Scheduler의 `firebase-schedule-cleanupExpired-asia-northeast3` 작업을 수동 실행하면 됩니다.
-- **AI:** 키는 Secret Manager에만 두고, 브라우저·HTML·로그에 넣지 않습니다. AI가 정답을 먼저 말하지 않도록 서버에서 검사합니다.
+- **AI:** 교사가 `/login` 또는 설정 화면에서 연결한 Gemini API 키를 서버에서만 암호화해 보관하고, 학생 화면·API 응답·HTML·로그에는 원문을 넣지 않습니다. AI가 정답을 먼저 말하지 않도록 서버에서 검사합니다.
 
 ## 12. 문제 해결
 
 | 증상 | 확인 |
 |---|---|
-| `TEACHER_NOT_ALLOWED` | `system/teacherAllowlist` 또는 `MRI_TEACHER_EMAILS`에 이메일이 있는지 |
-| `FIREBASE_AUTH_REQUIRED` | Authentication에서 Anonymous/Google 공급자가 켜져 있는지 |
+| `AI_KEY_INVALID` | `/login` 또는 설정에서 입력한 Gemini API 키가 유효한지 확인 |
+| `FIREBASE_AUTH_REQUIRED` | Authentication에서 Anonymous 공급자가 켜져 있는지 |
 | `APP_CHECK_REQUIRED` | `MRI_ENFORCE_APP_CHECK=1`인데 사이트 키/토큰이 없는지 |
-| `FIREBASE_AUTH_NOT_CONFIGURED` | Functions가 아닌 로컬 API로 Firebase 로그인을 호출했는지 |
-| Functions 배포 실패: secret | `OPENCODE_API_KEY`를 만들었는지, `MRI_ENABLE_AI=1`로 배포했는지 (AI를 안 쓰면 비워 두기) |
+| Functions 배포 실패: secret | `MRI_CREDENTIAL_SECRET` 시크릿을 만들었는지 확인 |
 | Functions 배포 실패: runtime | Node.js 20은 2026-10-30 종료. `firebase.json`의 `runtime`을 `nodejs22`로 |
 | Hosting에서 401 `request was not authorized` | 앱 토큰을 `Authorization`이 아니라 `x-mri-authorization`으로 보내는지 (Cloud Run이 `Authorization`을 IAM 토큰으로 해석함) |
 | POST 본문이 비어 보임 | Functions v2는 JSON 본문을 미리 파싱함. 서버가 `req.body`를 우선 읽는지 |
 | Firestore 에뮬레이터 실패 | JDK 설치 여부 |
-| 교사 대시보드가 비어 있음 | 시드의 `--teacher-email`/`--additional-teacher-emails`와 로그인한 Google 이메일이 같은지 |
+| 교사 대시보드가 비어 있음 | 배포 전에 `npm run seed:cloud`로 학급·문제를 시드했는지 확인 |
 | 학생이 입장하지 못함 | 학급 코드가 시드에 있는지, Anonymous 로그인이 켜져 있는지 |
 
 ## 13. 다음 단계

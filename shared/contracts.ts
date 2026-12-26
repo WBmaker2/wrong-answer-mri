@@ -313,6 +313,27 @@ export interface TeacherMetrics {
   aiCalls: number;
 }
 
+export interface AiConnectionStatus {
+  provider: 'gemini';
+  model: string;
+  connected: boolean;
+  /** 키 원문은 절대 내려보내지 않고 끝자리만 보여 줍니다. 예: ••••AB12 */
+  keyHint: string | null;
+  updatedAt: string | null;
+}
+
+export interface TeacherAiKeyResponse {
+  connection: AiConnectionStatus;
+  budget: AiBudgetStatus;
+}
+
+export interface GeminiKeyVerifyResponse {
+  ok: true;
+  provider: 'gemini';
+  model: string;
+  keyHint: string;
+}
+
 export interface TeacherBootstrap {
   teacher: TeacherProfile;
   classrooms: Classroom[];
@@ -323,6 +344,7 @@ export interface TeacherBootstrap {
   heatmap: HeatmapRow[];
   errorDistribution: Array<{ errorType: ErrorType; count: number }>;
   aiMode: 'ai' | 'rules';
+  aiConnection: AiConnectionStatus;
   aiUsage: { date: string; calls: number; inputTokens: number; outputTokens: number }[];
 }
 

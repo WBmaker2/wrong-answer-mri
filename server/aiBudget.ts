@@ -13,7 +13,11 @@ function parseLimit(value: string | undefined, fallback: number | null): number 
   return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
 }
 
-export function getAiBudgetStatus(db: Database, now = new Date()): AiBudgetStatus {
+export function getAiBudgetStatus(
+  db: Database,
+  now = new Date(),
+  ownerUid?: string,
+): AiBudgetStatus {
   const today = now.toISOString().slice(0, 10);
   const month = today.slice(0, 7);
   const dailyCallLimit = parseLimit(
@@ -31,6 +35,7 @@ export function getAiBudgetStatus(db: Database, now = new Date()): AiBudgetStatu
   let monthInput = 0;
   let monthOutput = 0;
   for (const usage of db.aiUsage) {
+    if (ownerUid && usage.aiKeyOwnerUid !== ownerUid) continue;
     if (usage.date === today) {
       callsToday += usage.calls;
       tokensToday += usage.inputTokens + usage.outputTokens;

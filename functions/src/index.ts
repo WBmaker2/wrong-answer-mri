@@ -21,7 +21,8 @@ import { configureUploadStore } from './generated/server/uploads';
 
 /**
  * Deployed API security switches.
- * The local Vite API keeps the classroom-code / demo-student experience.
+ * Teachers sign in with their own Gemini API key (BYOK); students still use
+ * anonymous Firebase Auth. The local Vite API keeps demo/classroom-code flows.
  */
 process.env.MRI_ALLOW_CODE_LOGIN = '0';
 process.env.MRI_ALLOW_DEMO = '0';
@@ -33,59 +34,6 @@ process.env.MRI_ENFORCE_APP_CHECK = process.env.MRI_ENFORCE_APP_CHECK ?? '0';
 initializeApp();
 
 const firestore = getFirestore();
-const ALLOWLIST_TTL_MS = 5 * 60 * 1000;
-
-interface AllowlistEntry {
-  email: string;
-  name?: string;
-}
-
-let allowlistCache: { emails: Set<string>; loadedAt: number } | null = null;
-
-async function teacherAllowlistEntries(): Promise<AllowlistEntry[]> {
-  try {
-    const snapshot = await firestore.doc('system/teacherAllowlist').get();
-    if (!snapshot.exists) return [];
-    const entries: AllowlistEntry[] = [];
-    const rawEntries = snapshot.get('entries');
-    if (Array.isArray(rawEntries)) {
-      for (const item of rawEntries) {
-        if (!item || typeof item !== 'object') continue;
-        const record = item as Record<string, unknown>;
-        if (typeof record.email !== 'string' || !record.email.trim()) continue;
-        entries.push({
-          email: record.email.trim().toLowerCase(),
-          name: typeof record.name === 'string' ? record.name : undefined,
-        });
-      }
-    }
-    const rawEmails = snapshot.get('emails');
-    if (Array.isArray(rawEmails)) {
-      for (const item of rawEmails) {
-        if (typeof item === 'string' && item.trim()) {
-          entries.push({ email: item.trim().toLowerCase() });
-        }
-      }
-    }
-    return entries;
-  } catch {
-    return [];
-  }
-}
-
-async function allowedTeacherEmails(): Promise<Set<string>> {
-  if (allowlistCache && Date.now() - allowlistCache.loadedAt < ALLOWLIST_TTL_MS) {
-    return allowlistCache.emails;
-  }
-  const entries = await teacherAllowlistEntries();
-  const envEmails = (process.env.MRI_TEACHER_EMAILS ?? '')
-    .split(',')
-    .map((email) => email.trim().toLowerCase())
-    .filter(Boolean);
-  const emails = new Set([...entries.map((entry) => entry.email), ...envEmails]);
-  allowlistCache = { emails, loadedAt: Date.now() };
-  return emails;
-}
 
 async function verifyStudent(idToken: string) {
   const decoded = await getAuth().verifyIdToken(idToken);
@@ -93,23 +41,6 @@ async function verifyStudent(idToken: string) {
     uid: decoded.uid,
     email: decoded.email,
     name: typeof decoded.name === 'string' ? decoded.name : undefined,
-  };
-}
-
-async function verifyTeacher(idToken: string) {
-  const decoded = await getAuth().verifyIdToken(idToken);
-  if (!decoded.email || !decoded.email_verified) {
-    throw new Error('EMAIL_NOT_VERIFIED');
-  }
-  const email = decoded.email.toLowerCase();
-  if (process.env.MRI_ALLOW_ANY_TEACHER !== '1') {
-    const allowed = await allowedTeacherEmails();
-    if (!allowed.has(email)) throw new Error('TEACHER_NOT_ALLOWED');
-  }
-  return {
-    uid: decoded.uid,
-    email: decoded.email,
-    name: typeof decoded.name === 'string' && decoded.name.trim() ? decoded.name : decoded.email,
   };
 }
 
@@ -134,7 +65,6 @@ async function verifyAppCheck(token: string): Promise<void> {
 
 configureExternalAuth({
   verifyStudent,
-  verifyTeacher,
   verifyAppCheck,
 });
 
@@ -145,14 +75,15 @@ configureExternalAuth({
 configureStorage(createFirestoreStorage(firestore));
 configureUploadStore(createFirebaseUploadStore());
 
-const enableAi = process.env.MRI_ENABLE_AI === '1';
 const httpsOptions: HttpsOptions = {
   region: 'asia-northeast3',
   timeoutSeconds: 120,
   memory: '512MiB',
   maxInstances: 10,
   invoker: 'public',
-  ...(enableAi ? { secrets: ['OPENCODE_API_KEY'] } : {}),
+  // Encrypts each teacher's BYOK Gemini key at rest. AI itself is optional per
+  // teacher: without a connected key the app falls back to rules.
+  secrets: ['MRI_CREDENTIAL_SECRET'],
 };
 
 export const mriApi = onRequest(httpsOptions, async (req, res) => {

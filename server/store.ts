@@ -24,12 +24,27 @@ export interface AiUsageRecord {
   subject?: Subject;
   classroomCode?: string;
   sessionId?: string;
+  /** BYOK 키를 연결한 교사 계정입니다. 교사별 사용량·한도 계산에 씁니다. */
+  aiKeyOwnerUid?: string;
   outcome?: 'accepted' | 'rejected';
   calls: number;
   inputTokens: number;
   outputTokens: number;
   totalLatencyMs?: number;
   createdAt: string;
+}
+
+/**
+ * 교사별 BYOK 자격 증명입니다. API 응답으로는 원문을 내보내지 않고
+ * AiConnectionStatus의 keyHint만 노출합니다.
+ */
+export interface AiCredentialRecord {
+  teacherUid: string;
+  provider: 'gemini';
+  encryptedKey: string;
+  keyHint: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface AuditLog {
@@ -64,6 +79,7 @@ export interface Database {
   sessions: DiagnosticSession[];
   reports: MRIReport[];
   aiUsage: AiUsageRecord[];
+  aiCredentials: AiCredentialRecord[];
   auditLogs: AuditLog[];
   evalLabels: TeacherEvalLabel[];
   caseCounter: number;
@@ -119,6 +135,7 @@ function buildSeed(): Database {
     sessions: samples.sessions,
     reports: samples.reports,
     aiUsage: [],
+    aiCredentials: [],
     auditLogs: [],
     evalLabels: [],
     caseCounter: 9,
@@ -161,6 +178,7 @@ function normalize(raw: Partial<Database> | null): Database {
     sessions: Array.isArray(raw.sessions) ? raw.sessions : [],
     reports: Array.isArray(raw.reports) ? raw.reports : [],
     aiUsage: Array.isArray(raw.aiUsage) ? raw.aiUsage : [],
+    aiCredentials: Array.isArray(raw.aiCredentials) ? raw.aiCredentials : [],
     auditLogs: Array.isArray(raw.auditLogs) ? raw.auditLogs : [],
     evalLabels: Array.isArray(raw.evalLabels) ? raw.evalLabels : [],
     caseCounter: typeof raw.caseCounter === 'number' ? raw.caseCounter : seed.caseCounter,
@@ -345,6 +363,7 @@ export function recordAiUsage(
       item.task === entry.task &&
       item.subject === entry.subject &&
       item.classroomCode === entry.classroomCode &&
+      (item.aiKeyOwnerUid ?? '') === (entry.aiKeyOwnerUid ?? '') &&
       (item.outcome ?? 'accepted') === outcome,
   );
   if (existing) {

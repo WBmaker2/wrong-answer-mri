@@ -79,6 +79,7 @@ const AI_FALLBACK_LABELS: Record<string, string> = {
   concept_tag: '개념 태그 검증 실패',
   concept_not_allowed: '문제에 없는 개념 태그',
   budget_limit: 'AI 호출·예산 한도 도달',
+  no_api_key: '선생님 Gemini API 키 미연결',
   evidence: '근거 인용 검증 실패',
   summary: '진단 요약 검증 실패',
   prescription_shape: '처방 형식 검증 실패',

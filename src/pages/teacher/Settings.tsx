@@ -1,11 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import type {
-  AiBudgetStatus,
   Classroom,
   Grade,
   ImageCleanupPreview,
   ImageCleanupResult,
+  TeacherAiKeyResponse,
 } from '../../../shared/contracts';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
@@ -26,12 +26,11 @@ function fileSize(bytes: number): string {
 export default function TeacherSettings() {
   useDocumentTitle('설정');
   const { data, reload } = useTeacherData();
-  const { data: health } = useApiQuery<{
-    ok: boolean;
-    aiMode: 'ai' | 'rules';
-    model: string;
-    aiBudget?: AiBudgetStatus;
-  }>('/health');
+  const {
+    data: aiKey,
+    reload: reloadAiKey,
+    setData: setAiKey,
+  } = useApiQuery<TeacherAiKeyResponse>('/teacher/ai-key');
   const { showToast } = useToast();
   const { logout } = useAuth();
   const navigate = useNavigate();
@@ -45,8 +44,61 @@ export default function TeacherSettings() {
   const [cleanupLoading, setCleanupLoading] = useState(false);
   const [cleanupError, setCleanupError] = useState<string | null>(null);
   const [cleaning, setCleaning] = useState(false);
+  const [geminiKey, setGeminiKey] = useState('');
+  const [connectingAi, setConnectingAi] = useState(false);
+  const [disconnectOpen, setDisconnectOpen] = useState(false);
+  const [disconnectingAi, setDisconnectingAi] = useState(false);
 
   const sampleCount = data.sessions.filter((session) => session.isSample).length;
+  const aiConnection = aiKey?.connection ?? data.aiConnection;
+  const aiConnected = aiConnection?.connected ?? data.aiMode === 'ai';
+  const aiBudget = aiKey?.budget;
+
+  async function handleConnectAi(event: FormEvent) {
+    event.preventDefault();
+    const key = geminiKey.trim();
+    if (key.length < 8) {
+      showToast('Gemini API 키를 입력해 주세요.', 'error');
+      return;
+    }
+    setConnectingAi(true);
+    try {
+      const response = await api<TeacherAiKeyResponse>('/teacher/ai-key', {
+        method: 'PUT',
+        body: { apiKey: key },
+      });
+      setAiKey(response);
+      setGeminiKey('');
+      reload();
+      showToast('Gemini API 키를 연결했어요. 이제 이 반 스캔에 AI가 적용돼요.', 'success');
+    } catch (caught) {
+      showToast(
+        caught instanceof Error ? caught.message : 'Gemini API 키를 확인하지 못했어요.',
+        'error',
+      );
+      reloadAiKey();
+    } finally {
+      setConnectingAi(false);
+    }
+  }
+
+  async function handleDisconnectAi() {
+    setDisconnectingAi(true);
+    try {
+      const response = await api<TeacherAiKeyResponse>('/teacher/ai-key', { method: 'DELETE' });
+      setAiKey(response);
+      setDisconnectOpen(false);
+      reload();
+      showToast('Gemini API 키 연결을 해제했어요. 규칙 기반 진단으로 동작해요.', 'success');
+    } catch (caught) {
+      showToast(
+        caught instanceof Error ? caught.message : '연결을 해제하지 못했어요.',
+        'error',
+      );
+    } finally {
+      setDisconnectingAi(false);
+    }
+  }
 
   async function handleCreateClass(event: FormEvent) {
     event.preventDefault();
@@ -137,13 +189,45 @@ export default function TeacherSettings() {
       <PageHeader
         eyebrow="연구소 설정"
         title="학급과 AI 사용을 관리해요."
-        description="학급 코드, AI 연결 상태, 보존 기간을 확인해요. 학생에게는 별명과 학급 코드만 필요해요."
+        description="학급 코드, 내 Gemini API 키, 보존 기간을 확인해요. 학생에게는 별명과 학급 코드만 필요해요."
         actions={
           <Link to="/teacher" className={buttonClass({ variant: 'ghost', size: 'sm' })}>
             대시보드
           </Link>
         }
       />
+
+      <Dialog
+        open={disconnectOpen}
+        onClose={() => {
+          if (!disconnectingAi) setDisconnectOpen(false);
+        }}
+        title="Gemini API 키 연결을 해제할까요?"
+        description="해제하면 이 반 학생 스캔의 AI 질문·진단이 규칙 기반으로 바뀌어요. 저장된 키는 서버에서 삭제돼요."
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              onClick={() => setDisconnectOpen(false)}
+              disabled={disconnectingAi}
+            >
+              닫기
+            </Button>
+            <Button
+              variant="danger"
+              icon="trash"
+              loading={disconnectingAi}
+              onClick={() => void handleDisconnectAi()}
+            >
+              연결 해제
+            </Button>
+          </>
+        }
+      >
+        <p className="settings-ai-note">
+          연결된 키 <b className="mono">{aiConnection?.keyHint ?? '••••'}</b>는 다시 복구할 수 없어요. 필요하면 같은 화면에서 새 키를 다시 연결할 수 있어요.
+        </p>
+      </Dialog>
 
       <div className="settings-grid">
         <div className="settings-main">
@@ -217,33 +301,93 @@ export default function TeacherSettings() {
           <section className="panel panel--paper settings-section">
             <div className="panel__head">
               <div>
-                <span className="eyebrow">AI</span>
-                <h2>진단 방식과 사용량</h2>
+                <span className="eyebrow">AI · BYOK</span>
+                <h2>내 Gemini API 키</h2>
               </div>
-              <span className={`ai-mode-chip ai-mode-chip--${health?.aiMode ?? data.aiMode}`}>
-                <Icon name={health?.aiMode === 'ai' ? 'spark' : 'shield'} size={14} />
-                {health?.aiMode === 'ai' ? 'AI 연결됨' : '규칙 기반'}
+              <span className={`ai-mode-chip ai-mode-chip--${aiConnected ? 'ai' : 'rules'}`}>
+                <Icon name={aiConnected ? 'spark' : 'shield'} size={14} />
+                {aiConnected ? 'AI 연결됨' : '규칙 기반'}
               </span>
             </div>
             <div className="settings-ai-status">
               <div>
                 <span className="mono-label">모델</span>
-                <strong>{health?.model ?? '확인 중'}</strong>
+                <strong>{aiConnection?.model ?? 'gemini-3.5-flash-lite'}</strong>
               </div>
               <div>
                 <span className="mono-label">현재 진단</span>
                 <strong>
-                  {health?.aiMode === 'ai'
+                  {aiConnected
                     ? 'AI 질문 + 규칙 기반 폴백'
                     : '규칙 기반 진단 + 완전한 리포트'}
                 </strong>
               </div>
             </div>
             <p className="settings-ai-note">
-              {health?.aiMode === 'ai'
-                ? 'AI가 질문과 진단을 다듬고, 실패하면 규칙 기반 진단으로 자동 전환해요. 정답을 먼저 말하지 않도록 서버에서 검사해요.'
-                : 'AI 키가 연결되지 않아도 스캔·리포트·재검사는 모두 동작해요. 현재는 문제별 답안 키와 규칙으로 진단해요.'}
+              선생님이 연결한 Gemini API 키로 이 반 학생들의 AI 질문과 진단을 만들어요. 키는 연구소 서버에만 저장되고 학생 화면에는 표시되지 않아요. 사용량과 요금은 키를 발급받은 Google 계정에 청구돼요.
             </p>
+            <div className="settings-ai-key">
+              {aiConnected ? (
+                <p className="settings-ai-key__status">
+                  <Icon name="check-circle" size={15} />
+                  <span>
+                    연결됨 · 키 <b className="mono">{aiConnection?.keyHint}</b>
+                    {aiConnection?.updatedAt ? ` · ${formatDate(aiConnection.updatedAt)} 연결` : ''}
+                  </span>
+                </p>
+              ) : (
+                <p className="settings-ai-key__status settings-ai-key__status--off">
+                  <Icon name="info" size={15} />
+                  <span>
+                    아직 연결된 키가 없어요. 키가 없어도 스캔·리포트·재검사는 규칙 기반으로 모두 동작해요.
+                  </span>
+                </p>
+              )}
+              <form className="settings-ai-key__form" onSubmit={handleConnectAi}>
+                <label className="mono-label" htmlFor="gemini-api-key">
+                  {aiConnected ? '새 Gemini API 키로 바꾸기' : 'Gemini API 키 연결하기'}
+                </label>
+                <div className="settings-ai-key__row">
+                  <input
+                    id="gemini-api-key"
+                    className="input"
+                    type="password"
+                    value={geminiKey}
+                    onChange={(event) => setGeminiKey(event.target.value)}
+                    placeholder="AIza..."
+                    autoComplete="off"
+                    spellCheck={false}
+                    maxLength={300}
+                  />
+                  <Button type="submit" pulse={!aiConnected} loading={connectingAi} icon="spark">
+                    {aiConnected ? '키 바꾸기' : '키 연결하기'}
+                  </Button>
+                </div>
+                <p className="settings-ai-key__hint">
+                  저장하기 전에 Google Gemini API에 연결해 모델 사용 가능 여부를 확인해요. 연결한 키는 끝자리만 보여 주고, 언제든 해제할 수 있어요.
+                </p>
+              </form>
+              <div className="settings-ai-key__links">
+                <a
+                  href="https://aistudio.google.com/app/apikey"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Google AI Studio에서 Gemini API 키 만들기
+                  <Icon name="arrow-right" size={14} />
+                </a>
+                {aiConnected ? (
+                  <Button
+                    variant="quiet"
+                    size="sm"
+                    icon="trash"
+                    onClick={() => setDisconnectOpen(true)}
+                  >
+                    연결 해제
+                  </Button>
+                ) : null}
+              </div>
+            </div>
             <Link
               to="/teacher/pilot"
               className={buttonClass({ variant: 'secondary', size: 'sm' })}
@@ -251,47 +395,49 @@ export default function TeacherSettings() {
               과목별 일치율·지연 보기
               <Icon name="arrow-right" size={15} />
             </Link>
-            {health?.aiBudget ? (
-              <div className={`settings-budget ${health.aiBudget.blocked ? 'is-blocked' : ''}`}>
+            {aiBudget ? (
+              <div className={`settings-budget ${aiBudget.blocked ? 'is-blocked' : ''}`}>
                 <div className="settings-budget__head">
-                  <span className="mono-label">AI 호출·예산 한도</span>
-                  <strong>{health.aiBudget.blocked ? '한도 도달 · 규칙 기반 전환' : '정상 범위'}</strong>
+                  <span className="mono-label">내 키의 AI 호출·예산 한도</span>
+                  <strong>{aiBudget.blocked ? '한도 도달 · 규칙 기반 전환' : '정상 범위'}</strong>
                 </div>
                 <div className="settings-budget__rows">
                   <span>
                     오늘 호출{' '}
                     <b className="mono">
-                      {health.aiBudget.callsToday.toLocaleString()} /{' '}
-                      {health.aiBudget.dailyCallLimit?.toLocaleString() ?? '무제한'}
+                      {aiBudget.callsToday.toLocaleString()} /{' '}
+                      {aiBudget.dailyCallLimit?.toLocaleString() ?? '무제한'}
                     </b>
                   </span>
                   <span>
                     오늘 토큰{' '}
                     <b className="mono">
-                      {health.aiBudget.tokensToday.toLocaleString()} /{' '}
-                      {health.aiBudget.dailyTokenLimit?.toLocaleString() ?? '무제한'}
+                      {aiBudget.tokensToday.toLocaleString()} /{' '}
+                      {aiBudget.dailyTokenLimit?.toLocaleString() ?? '무제한'}
                     </b>
                   </span>
                   <span>
                     이번 달 비용{' '}
                     <b className="mono">
-                      ${health.aiBudget.costThisMonthUsd.toFixed(4)} /{' '}
-                      {health.aiBudget.monthlyCostLimitUsd === null
+                      ${aiBudget.costThisMonthUsd.toFixed(4)} /{' '}
+                      {aiBudget.monthlyCostLimitUsd === null
                         ? '한도 없음'
-                        : `$${health.aiBudget.monthlyCostLimitUsd}`}
+                        : `$${aiBudget.monthlyCostLimitUsd}`}
                     </b>
                   </span>
                 </div>
-                {health.aiBudget.blocked ? (
+                {aiBudget.blocked ? (
                   <p>한도에 도달하면 AI 질문·진단을 건너뛰고 규칙 기반으로 계속 동작해요.</p>
                 ) : (
-                  <p>한도는 서버 환경에서 설정하며, 도달 시 규칙 기반으로 자동 전환해요.</p>
+                  <p>
+                    한도는 서버 환경에서 설정하며, 연결된 내 Gemini API 키 기준으로 계산해요. 도달 시 규칙 기반으로 자동 전환해요.
+                  </p>
                 )}
               </div>
             ) : null}
             <div className="settings-usage">
               <div className="settings-usage__head">
-                <span className="mono-label">최근 AI 사용량</span>
+                <span className="mono-label">최근 AI 사용량 (내 키 기준)</span>
                 <span>호출 {data.aiUsage.reduce((sum, row) => sum + row.calls, 0)}회</span>
               </div>
               {data.aiUsage.length === 0 ? (
@@ -399,8 +545,9 @@ export default function TeacherSettings() {
               </div>
             </div>
             <p className="settings-account__note">
-              체험용 교사실이에요. 배포 환경에서는 학교 Google 계정과 교사 허용 목록으로
-              연결할 수 있어요.
+              {data.teacher.isDemo
+                ? '체험용 교사실이에요. Gemini API key를 연결하면 이 학급 스캔에 AI 진단을 사용할 수 있어요.'
+                : 'Gemini API key로 들어온 교사실이에요. 위의 내 Gemini API 키에서 키를 바꾸거나 연결을 해제할 수 있어요.'}
             </p>
             <Button
               variant="secondary"

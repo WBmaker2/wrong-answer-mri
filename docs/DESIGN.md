@@ -11,9 +11,9 @@
 | 프론트엔드 | React 19 + TypeScript + Vite |
 | 백엔드 | Firebase Functions v2 (Node 22, `asia-northeast3`) |
 | 데이터 | Firebase Auth, Firestore, Hosting, App Check |
-| AI | DeepSeek V4.1 Flash (`deepseek-v4.1-flash`), OpenCode Go/Console OpenAI 호환 API |
+| AI | Gemini 3.5 Flash-Lite (`gemini-3.5-flash-lite`), Google Gemini API, 교사별 BYOK |
 | 앱 범위 | **독립 앱**. 티칭 랩·퀴즈 아레나·실험설계 스튜디오와 직접 연동하지 않음 |
-| 프로젝트 경로 | `/Volumes/ External Drive 256G/Dev2/opencode/wrong-answer-mri` |
+| 프로젝트 경로 | `<프로젝트 폴더>/wrong-answer-mri` |
 | 상태 | 검토용. `18. 확정 사항과 남은 이슈`를 먼저 확인한다. |
 
 > **가정:** 이 문서는 오답 MRI를 독립 앱으로 설계한다. 기존 앱과 같은 Firebase 프로젝트·디자인 토큰·AI 호출 패턴을 재사용할 수 있지만, MVP는 별도 배포를 기본으로 한다.
@@ -92,7 +92,7 @@
 
 ### 2.2 교사
 
-1. Google 계정으로 로그인한다. (승인된 교사만)
+1. Gemini API 키를 입력해 교사실에 들어간다. (BYOK)
 2. 학급을 만들고 학생을 초대한다.
 3. 문제 은행에서 문제를 배정하거나, 직접 문제를 만든다.
 4. 학생 스캔 결과를 검토하고 원인 라벨을 수정한다.
@@ -647,7 +647,7 @@ JSON만 출력: {diagnosis}
 
 ```
 /                       랜딩 (교사 우선)
-/login                  교사 Google 로그인
+/login                  교사 Gemini API 키 입력(BYOK)
 /join                   학생 학급 코드 입장
 /student                학생 홈
 /student/problems       문제 선택
@@ -865,16 +865,17 @@ interface DiagnosticTurn {
 [Callable Functions]
   │ auth → role → classroom → quota → validation
   ▼
-[OpenCode API]
-  │ https://opencode.ai/inference/go/v1/chat/completions
+[Google Gemini API]
+  │ https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent
   ▼
-[DeepSeek V4.1 Flash]
+[Gemini 3.5 Flash-Lite]
 ```
 
-- 브라우저는 OpenCode API를 직접 호출하지 않는다.
+- 브라우저는 Google Gemini API를 직접 호출하지 않는다.
 - 모든 AI 요청은 Functions를 통과한다.
-- 키는 서버에서만 주입받아 사용하고, 클라이언트 번들·HTML·로그에 넣지 않는다.
-- 개발·운영 환경을 분리하고, 키 교체 절차를 둔다.
+- 각 교사는 설정 화면에서 자기 Gemini API 키를 연결한다(BYOK). 키가 없는 학급은 규칙 기반으로 동작한다.
+- 키는 서버에서만 암호화해 보관하고, 클라이언트 번들·HTML·응답·로그에 원문을 넣지 않는다.
+- AI 사용량·한도는 교사별 키 기준으로 계산한다.
 
 ### 11.2 함수 목록
 
@@ -899,7 +900,7 @@ interface DiagnosticTurn {
 **권한 규칙**
 
 - 모든 callable은 `request.auth`를 확인한다.
-- 교사: `users/{uid}.role === 'teacher'` + 교사 허용 목록 + 학급 소유.
+- 교사: Gemini API 키 확인 + 학급 소유.
 - 학생: `users/{uid}.role === 'student'` + 세션의 `classroomId` 일치 + 세션 소유자.
 - 클라이언트가 보낸 `classroomId`, `problemId`, `sessionId`를 신뢰하지 않고 Firestore에서 다시 확인한다.
 - `teacherOverride`는 교사만, 자기 학급 세션만.
@@ -1003,59 +1004,50 @@ interface DiagnosticTurn {
 
 ### 11.4 모델 호출 래퍼
 
-`functions/src/ai/opencode.ts`
+`server/ai.ts`
 
 ```ts
-const BASE_URL = process.env.OPENCODE_BASE_URL ?? 'https://opencode.ai/inference/go';
-const MODEL = process.env.OPENCODE_MODEL ?? 'deepseek-v4.1-flash';
-
-interface CallOptions {
-  messages: ChatMessage[];
-  sessionId: string;
-  effort?: 'low' | 'high' | 'max';
-  temperature?: number;
-  maxTokens?: number;
-  timeoutMs?: number;
+export function aiModel(): string {
+  return process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
 }
 
-export async function callOpenCode({
-  messages,
-  sessionId,
-  effort = 'low',
-  temperature = 0.3,
-  maxTokens = 1000,
-  timeoutMs = 50_000,
-}: CallOptions): Promise<{ text: string; usage?: Usage }> {
-  const res = await fetch(`${BASE_URL}/v1/chat/completions`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${process.env.OPENCODE_API_KEY}`,
-      'Content-Type': 'application/json',
-      'User-Agent': process.env.OPENCODE_USER_AGENT ?? 'wrong-answer-mri/1.0',
-      'x-opencode-session': sessionId,
+async function callGemini(options: {
+  apiKey: string; // 교사별 BYOK 키 (서버에서만 복호화)
+  messages: ChatMessage[];
+  effort: 'low' | 'high' | 'max';
+  temperature: number;
+  maxTokens: number;
+  timeoutMs?: number;
+}): Promise<{ text: string; usage: AiUsage } | null> {
+  const response = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(aiModel())}:generateContent`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': options.apiKey,
+      },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemText }] },
+        contents,
+        generationConfig: {
+          temperature: options.temperature,
+          maxOutputTokens: options.maxTokens,
+          responseMimeType: 'application/json',
+          thinkingConfig: { thinkingLevel: thinkingLevelFor(options.effort) },
+        },
+      }),
+      signal: AbortSignal.timeout(options.timeoutMs ?? 45_000),
     },
-    body: JSON.stringify({
-      model: MODEL,
-      messages,
-      response_format: { type: 'json_object' },
-      temperature,
-      max_tokens: maxTokens,
-      reasoning_effort: effort,
-    }),
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-
-  if (!res.ok) {
-    const code = res.status === 429 ? 'AI_BUSY' : 'AI_UNAVAILABLE';
-    throw new HttpsError('unavailable', code);
-  }
-
-  const body = await res.json();
-  const text = body.choices?.[0]?.message?.content;
-  if (typeof text !== 'string') throw new HttpsError('internal', 'AI_EMPTY');
-  return { text, usage: body.usage };
+  );
+  if (!response.ok) return null;
+  const body = await response.json();
+  const text = body.candidates?.[0]?.content?.parts?.map((p) => p.text).join('');
+  return typeof text === 'string' ? { text, usage: toUsage(body.usageMetadata) } : null;
 }
 ```
+
+교사 키 연결·해제·암호화는 `server/aiKeys.ts`, 검증 API는 `GET/PUT/DELETE /api/teacher/ai-key`가 담당한다. AI 호출이 실패하거나 응답이 검증을 통과하지 못하면 규칙 기반 결과를 사용한다.
 
 > 코드의 환경 변수 이름은 구현 시 서버 환경에 맞춰 정한다. 이 문서에는 실제 비밀 값을 쓰지 않는다.
 
@@ -1358,7 +1350,7 @@ export async function callOpenCode({
 ### 14.2 개인정보
 
 - 학생: 별명, 익명 UID, 학급 ID, 스캔 기록. 이메일·실명·전화번호 없음.
-- 교사: Google 이메일, 학급 정보, 문제 은행.
+- 교사: 교사 프로필, 암호화된 Gemini API 키, 학급 정보, 문제 은행.
 - AI 프롬프트에는 실명 대신 “학생” 또는 별명만 넣는다.
 - 풀이 사진은 Phase 2에서 도입하되, 원본은 저장하지 않고 판독 텍스트만 저장하는 것을 기본으로 한다.
 - 학생이 쓴 글에 개인정보 패턴이 있으면 마스킹 후 저장한다.
@@ -1368,7 +1360,7 @@ export async function callOpenCode({
 - 스캔·리포트 기본 30일 보존. 교사가 즉시 삭제할 수 있다.
 - 학급 삭제 시 문제·세션·리포트를 함께 삭제한다.
 - 삭제는 Functions 또는 관리자 스크립트로 수행하고 `auditLogs`에 남긴다.
-- AI 제공자 정책: DeepSeek V4.1 Flash는 문서상 제로 리텐션(ZDR)이며 학습에 사용하지 않는다. 그래도 민감 정보는 보내지 않는다.
+- AI 제공자 정책: AI 요청은 교사가 연결한 Gemini API 키로 Google Gemini API에 전송된다. 제공자 약관·데이터 정책은 키 소유자 계정 기준이므로 학생 실명 등 민감 정보는 보내지 않는다.
 
 ### 14.4 로그
 
@@ -1413,7 +1405,7 @@ export async function callOpenCode({
 ### 15.2 에뮬레이터 테스트
 
 - Auth + Firestore + Functions
-- `OPENCODE_MOCK=1`일 때 고정 응답을 반환하는 목 AI
+- Gemini 호출을 목 응답으로 대체하는 AI 검증 테스트
 - `joinClass → scanStart → scanReply × 3 → scanFinish → scanRetest`
 - `problemCreate → problemPublish → teacherOverride`
 - Firestore 규칙: 학생이 `problemAnswers`를 읽지 못하는지
@@ -1497,8 +1489,8 @@ export async function callOpenCode({
 **Phase 0 — 기반 (1~2일)**
 
 - Firebase 프로젝트(dev/prod), Auth, Firestore, Hosting, Functions
-- AI 키를 서버에서만 주입하는 구조
-- App Check, 익명 인증, 교사 Google 로그인
+- 교사가 연결한 AI 키를 서버에만 암호화해 보관하는 BYOK 구조
+- App Check, 익명 학생 인증, 교사 Gemini API 키 로그인
 - 디자인 토큰, 기본 레이아웃, 역할 라우트
 - 목 AI
 
@@ -1664,8 +1656,8 @@ wrong-answer-mri/
 | 대상 | 3~6학년 수학 우선 |
 | 앱 범위 | 독립 앱 |
 | 학생 로그인 | 익명 인증 + 학급 코드 |
-| 교사 로그인 | Google + 교사 허용 목록 |
-| AI 모델 | DeepSeek V4.1 Flash |
+| 교사 로그인 | Gemini API 키(BYOK) 입력 |
+| AI 모델 | Gemini 3.5 Flash-Lite (교사별 BYOK) |
 | 답안 키 | 교사 제공 필수 |
 | 입력 | 텍스트 답 + 풀이 설명 |
 | 재검사 | 유사문제 1개 |
@@ -1700,7 +1692,7 @@ wrong-answer-mri/
 - AI 호출 시도마다 `aiUsage`에 과목·학급·세션·성공/거절·지연·토큰을 기록한다.
 - `/teacher/pilot`은 과목별 AI-교사 일치율, 규칙 기준선, 폴백, 수정 빈도, 지연, 토큰, 예상 비용을 보여 준다. 실제 측정에서는 예시 스캔을 기본 제외한다.
 - 신뢰도 보정, 교사 라벨별 AI 일치, 오류 유형 혼동을 함께 보여 표본 수와 함께 해석하도록 한다.
-- 비용은 `OPENCODE_INPUT_COST_PER_MTOK`·`OPENCODE_OUTPUT_COST_PER_MTOK`(USD/100만 토큰)로 계산한다.
+- 비용은 `GEMINI_INPUT_COST_PER_MTOK`·`GEMINI_OUTPUT_COST_PER_MTOK`(USD/100만 토큰)로 계산한다.
 - 교사 수정률은 AI 라벨이 실제로 다른 라벨로 바뀐 비율로 정의한다.
 
 ### 19.3 이미지 자료

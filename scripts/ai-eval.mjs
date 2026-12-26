@@ -12,7 +12,7 @@ function loadLocalEnv() {
     const match = line.match(/^([A-Z0-9_]+)=(.*)$/);
     if (!match) continue;
     const [, name, raw] = match;
-    if (!name.startsWith('OPENCODE_')) continue;
+    if (!name.startsWith('GEMINI_')) continue;
     const value = raw.replace(/^['"]|['"]$/g, '');
     if (value) process.env[name] = value;
   }
@@ -20,11 +20,10 @@ function loadLocalEnv() {
 
 loadLocalEnv();
 
-if (!process.env.OPENCODE_API_KEY) {
-  console.error('OPENCODE_API_KEY가 없습니다. 먼저 `npm run ai:key`를 실행하세요.');
+if (!process.env.GEMINI_API_KEY) {
+  console.error('GEMINI_API_KEY가 없습니다. .env.local에 개발자용 Gemini API 키를 넣어 주세요.');
   process.exit(1);
 }
-process.env.OPENCODE_MOCK = '0';
 
 const ai = await import(
   pathToFileURL(path.join(root, 'functions/lib/generated/server/ai.js')).href
@@ -633,6 +632,7 @@ for (const scenario of selectedScenarios) {
         transcript,
         draft: draftReply,
         sessionId: `eval_${scenario.problemId}`,
+        apiKey: process.env.GEMINI_API_KEY,
         onReject: debugRaw
           ? (info) => rejections.push({ problemId: scenario.problemId, ...info })
           : undefined,
@@ -658,6 +658,7 @@ for (const scenario of selectedScenarios) {
         draftDiagnosis,
         draftPrescription,
         sessionId: `eval_${scenario.problemId}`,
+        apiKey: process.env.GEMINI_API_KEY,
         onReject: debugRaw
           ? (info) => rejections.push({ problemId: scenario.problemId, ...info })
           : undefined,

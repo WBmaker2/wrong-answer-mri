@@ -91,17 +91,6 @@ const samples = withSamples
 const createdAt = new Date().toISOString();
 const caseCounter = withSamples ? 9 : 1;
 const meta = { version: 1, caseCounter, createdAt };
-const allowlist = {
-  emails: teacherEmails,
-  entries: teacherEmails.map((email) => ({
-    email,
-    name: teacherName,
-    createdAt,
-    updatedAt: createdAt,
-  })),
-  updatedAt: createdAt,
-  updatedBy: 'seed',
-};
 
 const collections = {
   classrooms: classrooms.map((item) => [item.code, item]),
@@ -178,7 +167,6 @@ async function main() {
   }
 
   await db.doc('system/mriMeta').set(nextMeta);
-  await db.doc('system/teacherAllowlist').set(allowlist);
 
   console.log('[seed] 완료');
   console.log(`[seed] project: ${projectId}`);
@@ -186,7 +174,7 @@ async function main() {
   console.log(`[seed] classrooms: ${classroomCodes.join(', ')}`);
   console.log(`[seed] problems: ${problems.length}`);
   console.log(`[seed] samples: ${withSamples ? samples.sessions.length : 0}`);
-  console.log('[seed] 다음 단계: 교사 Google 로그인 → 학급 코드 공유');
+  console.log('[seed] 다음 단계: 사이트에서 제미나이 API key 입력 → 학급 코드 공유');
 }
 
 main().catch((error) => {

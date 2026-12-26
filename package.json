@@ -1,7 +1,7 @@
 {
   "name": "wrong-answer-mri",
   "private": true,
-  "version": "0.3.3",
+  "version": "0.4.2",
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -16,7 +16,6 @@
     "build:functions": "npm --prefix functions run build",
     "seed:cloud": "npm --prefix functions run build && npm --prefix functions run seed --",
     "cleanup:test": "npm --prefix functions run cleanup:test --",
-    "ai:key": "bash scripts/set-ai-key.sh",
     "ai:eval": "npm --prefix functions run build && node scripts/ai-eval.mjs",
     "ai:eval:teacher": "npm --prefix functions run build && node scripts/ai-eval.mjs --set=teacher",
     "deploy:hosting": "npm run build && firebase deploy --only hosting",

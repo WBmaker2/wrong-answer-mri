@@ -13,6 +13,10 @@ let studentToken = '';
 let teacherToken = '';
 const uploads = new Map<string, Buffer>();
 const uploadTimes = new Map<string, string>();
+const VALID_GEMINI_KEY = 'AIza-test-valid-key-1234';
+let geminiServer: Server | null = null;
+let geminiGenerateCalls = 0;
+let geminiConceptTag = '';
 
 async function request(
   path: string,
@@ -83,28 +87,108 @@ beforeAll(async () => {
       if (token === 'student-id-token') return { uid: 'firebase-student-1' };
       throw new Error('invalid student token');
     },
-    verifyTeacher: async (token) => {
-      if (token === 'teacher-id-token') {
-        return {
-          uid: 'firebase-teacher-1',
-          email: 'teacher@mri-lab.local',
-          name: '테스트 선생님',
-        };
-      }
-      if (token === 'teacher-alias-token') {
-        return {
-          uid: 'firebase-teacher-alias',
-          email: 'teacher.alias@mri-lab.local',
-          name: '테스트 선생님',
-        };
-      }
-      throw new Error('invalid teacher token');
-    },
     verifyAppCheck: async (token) => {
       if (token === 'app-check-token') return;
       throw new Error('invalid app check token');
     },
   });
+
+  geminiServer = createServer((req, res) => {
+    const url = req.url ?? '';
+    const key = req.headers['x-goog-api-key'];
+    if (key !== VALID_GEMINI_KEY) {
+      res.statusCode = 401;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ error: { code: 401, message: 'invalid API key' } }));
+      return;
+    }
+    if (req.method === 'GET' && url === '/v1beta/models/gemini-3.5-flash-lite') {
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ name: 'models/gemini-3.5-flash-lite' }));
+      return;
+    }
+    if (
+      req.method === 'POST' &&
+      url === '/v1beta/models/gemini-3.5-flash-lite:generateContent'
+    ) {
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
+      req.on('end', () => {
+        geminiGenerateCalls += 1;
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+          contents?: Array<{ parts?: Array<{ text?: string }> }>;
+          systemInstruction?: { parts?: Array<{ text?: string }> };
+        };
+        const prompt = `${body.systemInstruction?.parts?.[0]?.text ?? ''}\n${body.contents?.[0]?.parts?.[0]?.text ?? ''}`;
+        const isDiagnosis = prompt.includes('최종 진단과 처방을 JSON으로 출력해');
+        const tagMatch = prompt.match(/허용 개념 태그: ([^\n]+)/);
+        const allowedTags = (tagMatch?.[1] ?? '')
+          .split(',')
+          .map((tag) => tag.trim())
+          .filter(Boolean);
+        const conceptTag = geminiConceptTag || allowedTags[0] || 'fraction-compare';
+        const payload = isDiagnosis
+          ? {
+              diagnosis: {
+                errorType: 'concept_gap',
+                conceptTag,
+                confidence: 0.7,
+                evidence: ['그냥 생각나서'],
+                prerequisite: '선수 개념',
+                secondary: null,
+                summary: '풀이에서 규칙을 충분히 설명하지 않은 지점이에요.',
+              },
+              prescription: {
+                title: '풀이 규칙을 말로 설명해요',
+                body: '어떤 규칙으로 답을 골랐는지 말로 설명해 보세요.',
+                example: '친구에게 푸는 방법을 차근차근 말해 보아요.',
+                nextQuestion: '이 문제에서 가장 먼저 무엇을 확인했나요?',
+              },
+            }
+          : {
+              message:
+                '‘그냥 생각나서’라고 했어요. 어떤 규칙을 떠올렸는지 더 들려줄 수 있나요?',
+              probeType: 'explain',
+              hypothesis: {
+                errorType: 'concept_gap',
+                conceptTag,
+                confidence: 0.6,
+              },
+              evidence: ['그냥 생각나서'],
+              shouldStop: false,
+              safety: { givesAnswer: false, shaming: false },
+            };
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(
+          JSON.stringify({
+            candidates: [
+              {
+                content: { parts: [{ text: JSON.stringify(payload) }] },
+                finishReason: 'STOP',
+              },
+            ],
+            usageMetadata: { promptTokenCount: 100, candidatesTokenCount: 50 },
+          }),
+        );
+      });
+      return;
+    }
+    res.statusCode = 404;
+    res.end();
+  });
+  await new Promise<void>((resolve, reject) => {
+    geminiServer!.once('error', reject);
+    geminiServer!.listen(0, '127.0.0.1', () => resolve());
+  });
+  const geminiAddress = geminiServer.address();
+  if (!geminiAddress || typeof geminiAddress === 'string') {
+    throw new Error('gemini address missing');
+  }
+  process.env.GEMINI_BASE_URL = `http://127.0.0.1:${geminiAddress.port}`;
+  process.env.GEMINI_MODEL = 'gemini-3.5-flash-lite';
+  process.env.MRI_CREDENTIAL_SECRET = 'test-credential-secret';
 
   server = createServer((req, res) => {
     void handleMriApi(req, res);
@@ -121,8 +205,14 @@ beforeAll(async () => {
 afterAll(async () => {
   configureExternalAuth(null);
   configureUploadStore(null);
+  delete process.env.GEMINI_BASE_URL;
+  delete process.env.GEMINI_MODEL;
+  delete process.env.MRI_CREDENTIAL_SECRET;
   if (server) {
     await new Promise<void>((resolve) => server!.close(() => resolve()));
+  }
+  if (geminiServer) {
+    await new Promise<void>((resolve) => geminiServer!.close(() => resolve()));
   }
 });
 
@@ -135,6 +225,9 @@ describe('firebase-auth API bridge', () => {
     expect(health.json.demo).toBe(false);
     expect(health.json.aiBudget.dailyCallLimit).toBe(1000);
     expect(health.json.aiBudget.blocked).toBe(false);
+    expect(health.json.byok).toBe(true);
+    expect(health.json.aiProvider).toBe('gemini');
+    expect(health.json.model).toBe('gemini-3.5-flash-lite');
   });
 
   it('joins a student with a verified Firebase identity and reuses the UID', async () => {
@@ -165,15 +258,22 @@ describe('firebase-auth API bridge', () => {
     expect(rejoined.json.student.classroomCode).toBe('MRI-6-1');
   });
 
-  it('signs a teacher in through Google and exposes their seeded classrooms', async () => {
-    const login = await request('/api/teacher/firebase-login', {
+  it('signs a teacher in with a Gemini BYOK key and exposes their seeded classrooms', async () => {
+    const invalid = await request('/api/teacher/gemini-login', {
       method: 'POST',
-      token: 'teacher-id-token',
-      body: {},
+      body: { apiKey: 'AIza-invalid-key-0000' },
+    });
+    expect(invalid.status).toBe(400);
+    expect(invalid.json.error.code).toBe('AI_KEY_INVALID');
+
+    const login = await request('/api/teacher/gemini-login', {
+      method: 'POST',
+      body: { apiKey: VALID_GEMINI_KEY },
     });
     expect(login.status).toBe(200);
     expect(login.json.teacher.email).toBe('teacher@mri-lab.local');
     expect(login.json.teacher.classroomCodes).toHaveLength(4);
+    expect(JSON.stringify(login.json)).not.toContain(VALID_GEMINI_KEY);
     teacherToken = login.json.token;
 
     const bootstrap = await request('/api/teacher/bootstrap', {
@@ -184,6 +284,47 @@ describe('firebase-auth API bridge', () => {
     expect(bootstrap.json.classrooms).toHaveLength(4);
     expect(bootstrap.json.sessions).toHaveLength(8);
     expect(bootstrap.json.students.length).toBeGreaterThanOrEqual(7);
+    expect(bootstrap.json.aiMode).toBe('ai');
+    expect(bootstrap.json.aiConnection.connected).toBe(true);
+    expect(JSON.stringify(bootstrap.json)).not.toContain(VALID_GEMINI_KEY);
+
+    const stored = await store.loadDatabase();
+    const teacher = stored.teachers.find((item) => item.email === 'teacher@mri-lab.local')!;
+    const credential = stored.aiCredentials.find((item) => item.teacherUid === teacher.uid)!;
+    expect(credential.encryptedKey.startsWith('enc:v1:')).toBe(true);
+    expect(credential.encryptedKey).not.toContain(VALID_GEMINI_KEY);
+
+    // Leave the key disconnected so the BYOK flow test below starts clean.
+    const disconnected = await request('/api/teacher/ai-key', {
+      method: 'DELETE',
+      token: teacherToken,
+    });
+    expect(disconnected.status).toBe(200);
+    expect(disconnected.json.connection.connected).toBe(false);
+  });
+
+  it('checks a Gemini key in the login popup without saving it', async () => {
+    const invalid = await request('/api/teacher/gemini-key/verify', {
+      method: 'POST',
+      body: { apiKey: 'AIza-invalid-key-0000' },
+    });
+    expect(invalid.status).toBe(400);
+    expect(invalid.json.error.code).toBe('AI_KEY_INVALID');
+
+    const verified = await request('/api/teacher/gemini-key/verify', {
+      method: 'POST',
+      body: { apiKey: VALID_GEMINI_KEY },
+    });
+    expect(verified.status).toBe(200);
+    expect(verified.json).toEqual({
+      ok: true,
+      provider: 'gemini',
+      model: 'gemini-3.5-flash-lite',
+      keyHint: '••••1234',
+    });
+    expect(JSON.stringify(verified.json)).not.toContain(VALID_GEMINI_KEY);
+    const db = await store.loadDatabase();
+    expect(db.aiCredentials).toHaveLength(0);
   });
 
   it('exposes pilot analytics and the teacher label scenarios', async () => {
@@ -371,25 +512,6 @@ describe('firebase-auth API bridge', () => {
     expect(after.json.totalUploads).toBe(0);
   });
 
-  it('maps an additional teacher email to the same account', async () => {
-    const db = await store.loadDatabase();
-    const primary = db.teachers.find(
-      (teacher) => teacher.email === 'teacher@mri-lab.local',
-    );
-    expect(primary).toBeTruthy();
-    primary!.emails = [...(primary!.emails ?? []), 'teacher.alias@mri-lab.local'];
-    await store.saveDatabase(db);
-
-    const login = await request('/api/teacher/firebase-login', {
-      method: 'POST',
-      token: 'teacher-alias-token',
-      body: {},
-    });
-    expect(login.status).toBe(200);
-    expect(login.json.teacher.uid).toBe(primary!.uid);
-    expect(login.json.teacher.classroomCodes).toHaveLength(4);
-  });
-
   it('blocks classroom-code and demo-student endpoints in deployed mode', async () => {
     const codeLogin = await request('/api/teacher/login', {
       method: 'POST',
@@ -408,16 +530,6 @@ describe('firebase-auth API bridge', () => {
     });
     expect(anonymousJoin.status).toBe(401);
     expect(anonymousJoin.json.error.code).toBe('FIREBASE_AUTH_REQUIRED');
-  });
-
-  it('rejects an unverified teacher token', async () => {
-    const login = await request('/api/teacher/firebase-login', {
-      method: 'POST',
-      token: 'bad-teacher-token',
-      body: {},
-    });
-    expect(login.status).toBe(403);
-    expect(login.json.error.code).toBe('TEACHER_NOT_ALLOWED');
   });
 
   it('enforces App Check when the deployment flag is on', async () => {
@@ -446,5 +558,106 @@ describe('firebase-auth API bridge', () => {
     });
     expect(bootstrap.status).toBe(200);
     expect(bootstrap.json.student.uid).toBe('firebase-student-1');
+  });
+
+  it('connects a teacher BYOK Gemini key and uses it for that classroom only', async () => {
+    const before = await request('/api/teacher/ai-key', { token: teacherToken });
+    expect(before.status).toBe(200);
+    expect(before.json.connection).toMatchObject({
+      provider: 'gemini',
+      model: 'gemini-3.5-flash-lite',
+      connected: false,
+      keyHint: null,
+    });
+    expect(before.json.budget.callsToday).toBe(0);
+
+    const invalid = await request('/api/teacher/ai-key', {
+      method: 'PUT',
+      token: teacherToken,
+      body: { apiKey: 'AIza-invalid-key-0000' },
+    });
+    expect(invalid.status).toBe(400);
+    expect(invalid.json.error.code).toBe('AI_KEY_INVALID');
+
+    const connected = await request('/api/teacher/ai-key', {
+      method: 'PUT',
+      token: teacherToken,
+      body: { apiKey: VALID_GEMINI_KEY },
+    });
+    expect(connected.status).toBe(200);
+    expect(connected.json.connection).toMatchObject({
+      provider: 'gemini',
+      model: 'gemini-3.5-flash-lite',
+      connected: true,
+      keyHint: '••••1234',
+    });
+    expect(JSON.stringify(connected.json)).not.toContain(VALID_GEMINI_KEY);
+
+    const stored = await store.loadDatabase();
+    const teacher = stored.teachers.find((item) => item.email === 'teacher@mri-lab.local')!;
+    const credential = stored.aiCredentials.find((item) => item.teacherUid === teacher.uid)!;
+    expect(credential.encryptedKey.startsWith('enc:v1:')).toBe(true);
+    expect(credential.encryptedKey).not.toContain(VALID_GEMINI_KEY);
+
+    const bootstrap = await request('/api/teacher/bootstrap', { token: teacherToken });
+    expect(bootstrap.json.aiMode).toBe('ai');
+    expect(bootstrap.json.aiConnection.connected).toBe(true);
+    expect(JSON.stringify(bootstrap.json)).not.toContain(VALID_GEMINI_KEY);
+
+    const studentBootstrap = await request('/api/student/bootstrap', { token: studentToken });
+    expect(studentBootstrap.json.aiMode).toBe('ai');
+    const problem = studentBootstrap.json.problems[0] as {
+      id: string;
+      conceptTags: string[];
+    };
+    geminiConceptTag = problem.conceptTags[0];
+
+    const started = await request('/api/scan/start', {
+      method: 'POST',
+      token: studentToken,
+      body: {
+        problemId: problem.id,
+        studentAnswer: '3',
+        studentReasoning: '그냥 생각나서 그렇게 답했어요.',
+      },
+    });
+    expect(started.status).toBe(200);
+    expect(started.json.session.aiMode).toBe('ai');
+    const sessionId = started.json.session.id as string;
+    for (const message of ['왜 그렇게 생각했는지 잘 모르겠어요.', '그냥 느낌으로 골랐어요.']) {
+      const reply = await request('/api/scan/reply', {
+        method: 'POST',
+        token: studentToken,
+        body: { sessionId, message },
+      });
+      expect(reply.status).toBe(200);
+    }
+    const callsBeforeFinish = geminiGenerateCalls;
+    const finished = await request('/api/scan/finish', {
+      method: 'POST',
+      token: studentToken,
+      body: { sessionId },
+    });
+    expect(finished.status).toBe(200);
+    expect(finished.json.session.diagnosisSource).toBe('ai');
+    expect(geminiGenerateCalls).toBeGreaterThan(callsBeforeFinish);
+
+    const afterKey = await request('/api/teacher/ai-key', { token: teacherToken });
+    expect(afterKey.json.budget.callsToday).toBeGreaterThan(0);
+    const dbAfter = await store.loadDatabase();
+    expect(dbAfter.aiUsage.some((usage) => usage.aiKeyOwnerUid === teacher.uid)).toBe(true);
+
+    const disconnected = await request('/api/teacher/ai-key', {
+      method: 'DELETE',
+      token: teacherToken,
+    });
+    expect(disconnected.status).toBe(200);
+    expect(disconnected.json.connection.connected).toBe(false);
+    expect(disconnected.json.connection.keyHint).toBeNull();
+
+    const teacherOff = await request('/api/teacher/bootstrap', { token: teacherToken });
+    expect(teacherOff.json.aiMode).toBe('rules');
+    const studentOff = await request('/api/student/bootstrap', { token: studentToken });
+    expect(studentOff.json.aiMode).toBe('rules');
   });
 });

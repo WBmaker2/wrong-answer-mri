@@ -140,6 +140,7 @@ function database(): Database {
         createdAt: CREATED,
       },
     ],
+    aiCredentials: [],
     auditLogs: [],
     evalLabels: [],
     caseCounter: 6,
@@ -161,8 +162,8 @@ const labels: TeacherEvalLabel[] = [
 ];
 
 afterEach(() => {
-  delete process.env.OPENCODE_INPUT_COST_PER_MTOK;
-  delete process.env.OPENCODE_OUTPUT_COST_PER_MTOK;
+  delete process.env.GEMINI_INPUT_COST_PER_MTOK;
+  delete process.env.GEMINI_OUTPUT_COST_PER_MTOK;
   delete process.env.MRI_AI_INPUT_COST_PER_MTOK;
   delete process.env.MRI_AI_OUTPUT_COST_PER_MTOK;
 });
@@ -338,8 +339,8 @@ describe('pilot analytics', () => {
   });
 
   it('aggregates latency, tokens and configurable cost', () => {
-    process.env.OPENCODE_INPUT_COST_PER_MTOK = '2';
-    process.env.OPENCODE_OUTPUT_COST_PER_MTOK = '10';
+    process.env.GEMINI_INPUT_COST_PER_MTOK = '2';
+    process.env.GEMINI_OUTPUT_COST_PER_MTOK = '10';
     const analytics = buildPilotAnalytics({
       db: database(),
       sessions: [],

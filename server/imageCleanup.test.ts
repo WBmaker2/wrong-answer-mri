@@ -61,6 +61,7 @@ function db(): Database {
     sessions: [],
     reports: [],
     aiUsage: [],
+    aiCredentials: [],
     auditLogs: [],
     evalLabels: [],
     caseCounter: 1,

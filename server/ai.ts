@@ -10,8 +10,17 @@ import type {
 } from '../shared/contracts';
 import { CONCEPTS, ERROR_TYPES } from '../shared/concepts';
 
-const BASE_URL = process.env.OPENCODE_BASE_URL ?? 'https://opencode.ai/inference/go';
-const MODEL = process.env.OPENCODE_MODEL ?? 'deepseek-v4.1-flash';
+export const AI_PROVIDER = 'gemini' as const;
+const DEFAULT_GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com';
+const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+
+function geminiBaseUrl(): string {
+  return (process.env.GEMINI_BASE_URL?.trim() || DEFAULT_GEMINI_BASE_URL).replace(/\/+$/, '');
+}
+
+export function aiModel(): string {
+  return process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+}
 
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant';
@@ -23,75 +32,121 @@ export interface AiUsage {
   outputTokens: number;
 }
 
-export function aiEnabled(): boolean {
-  return Boolean(process.env.OPENCODE_API_KEY) && process.env.OPENCODE_MOCK !== '1';
+type GeminiThinkingLevel = 'MINIMAL' | 'LOW' | 'MEDIUM' | 'HIGH';
+
+function thinkingLevelFor(effort: 'low' | 'high' | 'max'): GeminiThinkingLevel {
+  if (effort === 'low') return 'MINIMAL';
+  if (effort === 'max') return 'HIGH';
+  return 'LOW';
 }
 
-export function aiMode(): 'ai' | 'rules' {
-  return aiEnabled() ? 'ai' : 'rules';
+export type GeminiKeyCheck =
+  | { ok: true }
+  | { ok: false; reason: 'invalid_key' | 'model_unavailable' | 'unavailable' };
+
+/** Checks that a teacher-supplied Gemini key can access the configured model. */
+export async function verifyGeminiApiKey(apiKey: string): Promise<GeminiKeyCheck> {
+  const key = apiKey.trim();
+  if (!key) return { ok: false, reason: 'invalid_key' };
+  try {
+    const response = await fetch(
+      `${geminiBaseUrl()}/v1beta/models/${encodeURIComponent(aiModel())}`,
+      {
+        method: 'GET',
+        headers: { 'x-goog-api-key': key },
+        signal: AbortSignal.timeout(15_000),
+      },
+    );
+    if (response.ok) return { ok: true };
+    if (response.status === 404) return { ok: false, reason: 'model_unavailable' };
+    if (response.status === 400 || response.status === 401 || response.status === 403) {
+      return { ok: false, reason: 'invalid_key' };
+    }
+    return { ok: false, reason: 'unavailable' };
+  } catch {
+    return { ok: false, reason: 'unavailable' };
+  }
 }
 
-export function aiModel(): string {
-  return MODEL;
-}
-
-async function callOpenCode(options: {
+async function callGemini(options: {
+  apiKey: string;
   messages: ChatMessage[];
-  sessionId: string;
   effort: 'low' | 'high' | 'max';
   temperature: number;
   maxTokens: number;
   timeoutMs?: number;
 }): Promise<{ text: string; usage: AiUsage } | null> {
-  if (!aiEnabled()) return null;
+  const apiKey = options.apiKey?.trim();
+  if (!apiKey) return null;
+
+  const systemText = options.messages
+    .filter((message) => message.role === 'system')
+    .map((message) => message.content)
+    .join('\n\n');
+  const contents = options.messages
+    .filter((message) => message.role !== 'system')
+    .map((message) => ({
+      role: message.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: message.content }],
+    }));
+  const body: Record<string, unknown> = {
+    contents,
+    generationConfig: {
+      temperature: options.temperature,
+      maxOutputTokens: options.maxTokens,
+      responseMimeType: 'application/json',
+      thinkingConfig: { thinkingLevel: thinkingLevelFor(options.effort) },
+    },
+  };
+  if (systemText) body.systemInstruction = { parts: [{ text: systemText }] };
+
   try {
-    const response = await fetch(`${BASE_URL}/v1/chat/completions`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${process.env.OPENCODE_API_KEY}`,
-        'Content-Type': 'application/json',
-        'User-Agent': process.env.OPENCODE_USER_AGENT ?? 'wrong-answer-mri/1.0',
-        'x-opencode-session': options.sessionId,
+    const response = await fetch(
+      `${geminiBaseUrl()}/v1beta/models/${encodeURIComponent(aiModel())}:generateContent`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(options.timeoutMs ?? 45_000),
       },
-      body: JSON.stringify({
-        model: MODEL,
-        messages: options.messages,
-        response_format: { type: 'json_object' },
-        temperature: options.temperature,
-        max_tokens: options.maxTokens,
-        reasoning_effort: options.effort,
-      }),
-      signal: AbortSignal.timeout(options.timeoutMs ?? 45_000),
-    });
+    );
     if (!response.ok) {
       console.warn('[mri-ai] request failed', response.status);
       return null;
     }
-    const body = (await response.json()) as {
-      choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;
-      usage?: { prompt_tokens?: number; completion_tokens?: number };
+    const payload = (await response.json()) as {
+      candidates?: Array<{
+        content?: { parts?: Array<{ text?: string; thought?: boolean }> };
+        finishReason?: string;
+      }>;
+      usageMetadata?: {
+        promptTokenCount?: number;
+        candidatesTokenCount?: number;
+        thoughtsTokenCount?: number;
+      };
     };
-    const text = body.choices?.[0]?.message?.content;
-    if (typeof text !== 'string') return null;
-    if (body.choices?.[0]?.finish_reason === 'length') {
+    const candidate = payload.candidates?.[0];
+    const text = (candidate?.content?.parts ?? [])
+      .filter((part) => typeof part.text === 'string' && !part.thought)
+      .map((part) => part.text)
+      .join('');
+    const usage: AiUsage = {
+      inputTokens: payload.usageMetadata?.promptTokenCount ?? 0,
+      outputTokens:
+        (payload.usageMetadata?.candidatesTokenCount ?? 0) +
+        (payload.usageMetadata?.thoughtsTokenCount ?? 0),
+    };
+    if (candidate?.finishReason === 'MAX_TOKENS') {
       console.warn('[mri-ai] response truncated');
       // Treat truncation as an invalid JSON attempt so the wrapper can retry
       // once with a shorter-output instruction, then fall back if needed.
-      return {
-        text: '',
-        usage: {
-          inputTokens: body.usage?.prompt_tokens ?? 0,
-          outputTokens: body.usage?.completion_tokens ?? 0,
-        },
-      };
+      return { text: '', usage };
     }
-    return {
-      text,
-      usage: {
-        inputTokens: body.usage?.prompt_tokens ?? 0,
-        outputTokens: body.usage?.completion_tokens ?? 0,
-      },
-    };
+    if (!text) return null;
+    return { text, usage };
   } catch (error) {
     console.warn('[mri-ai] request error', error instanceof Error ? error.name : 'unknown');
     return null;
@@ -324,11 +379,12 @@ async function polishOmiReplyOnce(options: {
   transcript: Array<{ role: string; text: string }>;
   draft: OmiReply;
   sessionId: string;
+  apiKey: string;
   extraInstruction?: string;
   onReject?: (info: AiRejectInfo) => void;
   onAttempt?: AiAttemptListener;
 }): Promise<{ reply: OmiReply; usage: AiUsage } | null> {
-  const { problem, key, draft, sessionId } = options;
+  const { problem, key, draft } = options;
   const transcript = options.transcript
     .map((turn) => `${turn.role === 'omi' ? '오미' : '학생'}: ${turn.text}`)
     .join('\n');
@@ -357,15 +413,15 @@ ${transcript || '(없음)'}
     : userPrompt;
 
   const startedAt = Date.now();
-  const result = await callOpenCode({
+  const result = await callGemini({
+    apiKey: options.apiKey,
     messages: [
       { role: 'system', content: systemPromptFor(problem) },
       { role: 'user', content: finalPrompt },
     ],
-    sessionId,
     effort: 'low',
     temperature: 0.2,
-    maxTokens: 2_000,
+    maxTokens: 3_000,
   });
   const latencyMs = Date.now() - startedAt;
   if (!result) {
@@ -507,11 +563,12 @@ async function classifyWithAiOnce(options: {
   draftDiagnosis: Diagnosis;
   draftPrescription: Prescription;
   sessionId: string;
+  apiKey: string;
   extraInstruction?: string;
   onReject?: (info: AiRejectInfo) => void;
   onAttempt?: AiAttemptListener;
 }): Promise<{ diagnosis: Diagnosis; prescription: Prescription; usage: AiUsage } | null> {
-  const { problem, key, draftDiagnosis, draftPrescription, sessionId } = options;
+  const { problem, key, draftDiagnosis, draftPrescription } = options;
   const transcript = options.transcript
     .map((turn) => `${turn.role === 'omi' ? '오미' : '학생'}: ${turn.text}`)
     .join('\n');
@@ -538,15 +595,15 @@ JSON: {"diagnosis":{"errorType":"...", "conceptTag":"...", "confidence":0.0, "ev
     : userPrompt;
 
   const startedAt = Date.now();
-  const result = await callOpenCode({
+  const result = await callGemini({
+    apiKey: options.apiKey,
     messages: [
       { role: 'system', content: systemPromptFor(problem) },
       { role: 'user', content: finalPrompt },
     ],
-    sessionId,
     effort: 'high',
     temperature: 0.1,
-    maxTokens: 6_000,
+    maxTokens: 8_000,
     timeoutMs: 90_000,
   });
   const latencyMs = Date.now() - startedAt;

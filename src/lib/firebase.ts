@@ -1,14 +1,11 @@
 import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
 import {
-  GoogleAuthProvider,
   getAuth,
   onAuthStateChanged,
   signInAnonymously,
-  signInWithPopup,
   signOut,
   type Auth,
   type User,
-  type UserCredential,
 } from 'firebase/auth';
 import {
   ReCaptchaEnterpriseProvider,
@@ -123,12 +120,6 @@ export async function firebaseAppCheckToken(): Promise<string | null> {
     }
   }
   return null;
-}
-
-export async function signInTeacherWithGoogle(): Promise<UserCredential> {
-  const provider = new GoogleAuthProvider();
-  provider.setCustomParameters({ prompt: 'select_account' });
-  return signInWithPopup(auth(), provider);
 }
 
 export async function signInStudentAnonymously(): Promise<User> {

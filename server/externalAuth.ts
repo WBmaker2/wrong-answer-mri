@@ -3,7 +3,8 @@
  *
  * The local Vite API leaves this unconfigured and uses classroom codes +
  * local bearer tokens. The Firebase Functions entry configures it so the
- * browser can use Google (teacher) and anonymous (student) Firebase Auth.
+ * browser can use anonymous student Firebase Auth and App Check. Teachers
+ * enter the teacher area with their own Gemini API key (BYOK).
  */
 export interface ExternalIdentity {
   uid: string;
@@ -13,7 +14,6 @@ export interface ExternalIdentity {
 
 export interface ExternalAuthAdapter {
   verifyStudent(idToken: string): Promise<ExternalIdentity>;
-  verifyTeacher(idToken: string): Promise<ExternalIdentity>;
   verifyAppCheck?(token: string): Promise<void>;
 }
 

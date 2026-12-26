@@ -16,6 +16,7 @@ import type {
   SessionSummary,
   StudentBootstrap,
   StudentProfile,
+  TeacherAiKeyResponse,
   TeacherBootstrap,
   TeacherEvalExport,
   TeacherEvalExportItem,
@@ -54,13 +55,21 @@ import { isAllowedMediaUrl } from '../shared/media';
 import * as store from './store';
 import { getExternalAuth } from './externalAuth';
 import {
-  aiMode,
+  AI_PROVIDER,
   aiModel,
   classifyWithAi,
   polishOmiReply,
+  verifyGeminiApiKey,
   type AiAttemptEvent,
   type AiUsage,
 } from './ai';
+import {
+  aiConnectionStatus,
+  getTeacherApiKey,
+  maskApiKey,
+  removeTeacherApiKey,
+  saveTeacherApiKey,
+} from './aiKeys';
 import { buildPilotAnalytics, pilotStatsCsv } from './analytics';
 import { getAiBudgetStatus } from './aiBudget';
 import { TEACHER_EVAL_SCENARIOS } from './seed/evalScenarios';
@@ -364,7 +373,101 @@ function scopedSessions(
   return db.sessions.filter((session) => codes.has(session.classroomCode));
 }
 
-function buildTeacherMetrics(db: store.Database, sessions: DiagnosticSession[]): TeacherBootstrap['metrics'] {
+function teacherForClassroom(
+  db: store.Database,
+  classroom: Classroom,
+): TeacherProfile | undefined {
+  return (
+    db.teachers.find((teacher) => store.teacherOwnsClassroom(db, teacher, classroom.code)) ??
+    db.teachers.find((teacher) => teacher.uid === classroom.teacherId)
+  );
+}
+
+function classroomAiAccess(
+  db: store.Database,
+  classroom: Classroom | undefined,
+): { teacher: TeacherProfile; apiKey: string } | null {
+  if (!classroom) return null;
+  const teacher = teacherForClassroom(db, classroom);
+  if (!teacher) return null;
+  const apiKey = getTeacherApiKey(db, teacher.uid);
+  return apiKey ? { teacher, apiKey } : null;
+}
+
+function teacherAiMode(db: store.Database, teacher: TeacherProfile): 'ai' | 'rules' {
+  return getTeacherApiKey(db, teacher.uid) ? 'ai' : 'rules';
+}
+
+function teacherAiKeyResponse(
+  db: store.Database,
+  teacher: TeacherProfile,
+): TeacherAiKeyResponse {
+  return {
+    connection: aiConnectionStatus(db, teacher.uid, aiModel()),
+    budget: getAiBudgetStatus(db, new Date(), teacher.uid),
+  };
+}
+
+function parseGeminiApiKey(value: unknown): string {
+  if (typeof value !== 'string') {
+    throw new HttpError(400, 'INVALID_INPUT', 'Gemini API 키를 입력해 주세요.');
+  }
+  const apiKey = value.trim();
+  if (apiKey.length < 8 || apiKey.length > 300 || /\s/.test(apiKey)) {
+    throw new HttpError(400, 'INVALID_INPUT', 'Gemini API 키 형식을 확인해 주세요.');
+  }
+  return apiKey;
+}
+
+async function ensureGeminiKeyValid(apiKey: string): Promise<void> {
+  const check = await verifyGeminiApiKey(apiKey);
+  if (check.ok) return;
+  if (check.reason === 'invalid_key') {
+    throw new HttpError(
+      400,
+      'AI_KEY_INVALID',
+      'Google이 이 Gemini API 키를 확인하지 못했어요. 키를 다시 확인해 주세요.',
+    );
+  }
+  if (check.reason === 'model_unavailable') {
+    throw new HttpError(
+      400,
+      'AI_MODEL_UNAVAILABLE',
+      `이 키로 ${aiModel()} 모델을 사용할 수 없어요. Google AI Studio에서 모델 사용 설정을 확인해 주세요.`,
+    );
+  }
+  throw new HttpError(
+    502,
+    'AI_KEY_VERIFY_FAILED',
+    'Google Gemini API에 연결하지 못해 잠시 뒤 다시 시도해 주세요.',
+    true,
+  );
+}
+
+function primaryTeacherForLogin(db: store.Database): TeacherProfile {
+  const teachers = [...db.teachers].sort((a, b) => {
+    if (Boolean(a.isDemo) !== Boolean(b.isDemo)) return a.isDemo ? -1 : 1;
+    return b.classroomCodes.length - a.classroomCodes.length;
+  });
+  if (teachers[0]) return teachers[0];
+  const teacher: TeacherProfile = {
+    uid: store.newId('teacher_'),
+    email: 'teacher@mri-lab.local',
+    name: '선생님',
+    classroomCodes: db.classrooms.map((classroom) => classroom.code),
+  };
+  db.teachers.push(teacher);
+  for (const classroom of db.classrooms) {
+    classroom.teacherId = teacher.uid;
+    classroom.teacherName = teacher.name;
+  }
+  return teacher;
+}
+
+function buildTeacherMetrics(
+  sessions: DiagnosticSession[],
+  aiUsage: store.AiUsageRecord[] = [],
+): TeacherBootstrap['metrics'] {
   const diagnosed = sessions.filter((session) => session.diagnosis);
   const attempted = sessions.filter((session) => (session.retest?.attempts.length ?? 0) > 0);
   const recovered = sessions.filter((session) => session.status === 'recovered');
@@ -396,7 +499,7 @@ function buildTeacherMetrics(db: store.Database, sessions: DiagnosticSession[]):
       compared.length > 0 ? Math.round((corrected.length / compared.length) * 100) : 0,
     flaggedSessions: sessions.filter((session) => session.flags.length > 0).length,
     activeStudents,
-    aiCalls: db.aiUsage.reduce((sum, usage) => sum + usage.calls, 0),
+    aiCalls: aiUsage.reduce((sum, usage) => sum + usage.calls, 0),
   };
 }
 
@@ -439,9 +542,9 @@ function buildErrorDistribution(
   })).filter((entry) => entry.count > 0);
 }
 
-function buildAiUsage(db: store.Database): TeacherBootstrap['aiUsage'] {
+function buildAiUsage(usageList: store.AiUsageRecord[]): TeacherBootstrap['aiUsage'] {
   const byDate = new Map<string, { date: string; calls: number; inputTokens: number; outputTokens: number }>();
-  for (const usage of db.aiUsage) {
+  for (const usage of usageList) {
     const row =
       byDate.get(usage.date) ??
       { date: usage.date, calls: 0, inputTokens: 0, outputTokens: 0 };
@@ -453,6 +556,15 @@ function buildAiUsage(db: store.Database): TeacherBootstrap['aiUsage'] {
   return Array.from(byDate.values())
     .sort((a, b) => b.date.localeCompare(a.date))
     .slice(0, 7);
+}
+
+function scopedAiUsage(db: store.Database, teacher: TeacherProfile): store.AiUsageRecord[] {
+  const codes = new Set(teacherClassrooms(db, teacher).map((classroom) => classroom.code));
+  return db.aiUsage.filter(
+    (usage) =>
+      usage.aiKeyOwnerUid === teacher.uid ||
+      (usage.classroomCode ? codes.has(usage.classroomCode) : false),
+  );
 }
 
 const EVAL_SUBJECTS: EvalSubject[] = ['science', 'korean', 'social'];
@@ -536,6 +648,7 @@ function recordUsage(
     subject?: Problem['subject'];
     classroomCode?: string;
     sessionId?: string;
+    aiKeyOwnerUid?: string;
     outcome: 'accepted' | 'rejected';
     latencyMs: number;
   },
@@ -547,6 +660,7 @@ function recordUsage(
     subject: meta.subject,
     classroomCode: meta.classroomCode,
     sessionId: meta.sessionId,
+    aiKeyOwnerUid: meta.aiKeyOwnerUid,
     outcome: meta.outcome,
     calls: 1,
     inputTokens: usage.inputTokens,
@@ -561,13 +675,19 @@ function recordAiAttempts(
   role: 'student' | 'teacher',
   task: 'scan.reply' | 'scan.finish',
   attempts: AiAttemptEvent[],
-  context: { subject: Problem['subject']; classroomCode: string; sessionId: string },
+  context: {
+    subject: Problem['subject'];
+    classroomCode: string;
+    sessionId: string;
+    aiKeyOwnerUid: string;
+  },
 ): void {
   for (const attempt of attempts) {
     recordUsage(db, actorUid, role, task, attempt.usage, {
       subject: context.subject,
       classroomCode: context.classroomCode,
       sessionId: context.sessionId,
+      aiKeyOwnerUid: context.aiKeyOwnerUid,
       outcome: attempt.accepted ? 'accepted' : 'rejected',
       latencyMs: attempt.latencyMs,
     });
@@ -831,7 +951,9 @@ export async function handleMriApi(req: IncomingMessage, res: ServerResponse): P
     if (method === 'GET' && path === '/health') {
       sendJson(res, 200, {
         ok: true,
-        aiMode: aiMode(),
+        aiMode: 'byok',
+        aiProvider: AI_PROVIDER,
+        byok: true,
         model: aiModel(),
         authMode: externalAuth ? 'firebase' : 'local',
         appCheck: process.env.MRI_ENFORCE_APP_CHECK === '1',
@@ -938,7 +1060,7 @@ export async function handleMriApi(req: IncomingMessage, res: ServerResponse): P
 
     if (method === 'POST' && path === '/teacher/login') {
       if (process.env.MRI_ALLOW_CODE_LOGIN === '0') {
-        throw new HttpError(403, 'CODE_LOGIN_DISABLED', 'Google 교사 로그인을 이용해 주세요.');
+        throw new HttpError(403, 'CODE_LOGIN_DISABLED', 'Gemini API 키로 교사실에 입장해 주세요.');
       }
       const body = await readJson(req);
       const code = asString(body.code, '교사 확인 코드', 2, 40);
@@ -954,58 +1076,31 @@ export async function handleMriApi(req: IncomingMessage, res: ServerResponse): P
       return;
     }
 
-    if (method === 'POST' && path === '/teacher/firebase-login') {
-      if (!externalAuth) {
-        throw new HttpError(
-          404,
-          'FIREBASE_AUTH_NOT_CONFIGURED',
-          'Firebase 교사 로그인이 설정되지 않았어요.',
-        );
-      }
-      const authToken = getToken(req);
-      if (!authToken) {
-        throw new HttpError(401, 'FIREBASE_AUTH_REQUIRED', 'Google 로그인이 필요해요.');
-      }
-      let identity;
-      try {
-        identity = await externalAuth.verifyTeacher(authToken);
-      } catch {
-        throw new HttpError(403, 'TEACHER_NOT_ALLOWED', '승인된 교사만 들어갈 수 있어요.');
-      }
-      if (!identity.email) {
-        throw new HttpError(
-          403,
-          'TEACHER_EMAIL_REQUIRED',
-          '이메일이 확인된 Google 계정으로 로그인해 주세요.',
-        );
-      }
-      const loginEmail = identity.email.toLowerCase();
-      let teacher = db.teachers.find(
-        (item) =>
-          item.email.toLowerCase() === loginEmail ||
-          item.emails?.some((email) => email.toLowerCase() === loginEmail),
-      );
-      if (!teacher) {
-        teacher = {
-          uid: identity.uid,
-          email: identity.email,
-          emails: [identity.email],
-          name: identity.name?.trim() || identity.email,
-          classroomCodes: [],
-        };
-        db.teachers.push(teacher);
-      } else if (identity.name && identity.name.trim()) {
-        teacher.name = identity.name.trim();
-        if (!teacher.emails?.some((email) => email.toLowerCase() === loginEmail)) {
-          teacher.emails = [...(teacher.emails ?? []), identity.email];
-        }
-      }
+    if (method === 'POST' && path === '/teacher/gemini-key/verify') {
+      const body = await readJson(req);
+      const apiKey = parseGeminiApiKey(body.apiKey);
+      await ensureGeminiKeyValid(apiKey);
+      sendJson(res, 200, {
+        ok: true,
+        provider: AI_PROVIDER,
+        model: aiModel(),
+        keyHint: maskApiKey(apiKey),
+      });
+      return;
+    }
+
+    if (method === 'POST' && path === '/teacher/gemini-login') {
+      const body = await readJson(req);
+      const apiKey = parseGeminiApiKey(body.apiKey);
+      await ensureGeminiKeyValid(apiKey);
+      const teacher = primaryTeacherForLogin(db);
+      saveTeacherApiKey(db, teacher.uid, apiKey, store.nowIso());
       const token = store.issueToken(db, 'teacher', teacher.uid);
       store.appendAudit(db, {
-        action: 'teacher.firebase_login',
+        action: 'teacher.gemini_login',
         actorUid: teacher.uid,
         actorRole: 'teacher',
-        target: identity.email,
+        target: `${AI_PROVIDER}:${aiModel()}`,
       });
       await store.saveDatabase(db);
       sendJson(res, 200, { token, role: 'teacher', teacher });
@@ -1035,7 +1130,7 @@ export async function handleMriApi(req: IncomingMessage, res: ServerResponse): P
         sessions,
         badges: computeBadges(studentSessions),
         stats: computeStudentStats(studentSessions),
-        aiMode: aiMode(),
+        aiMode: classroomAiAccess(db, classroom) ? 'ai' : 'rules',
       };
       await store.saveDatabase(db);
       sendJson(res, 200, response);
@@ -1095,7 +1190,7 @@ export async function handleMriApi(req: IncomingMessage, res: ServerResponse): P
         turnCount: 1,
         flags,
         teacherReviewed: false,
-        aiMode: aiMode(),
+        aiMode: classroomAiAccess(db, classroom) ? 'ai' : 'rules',
         createdAt: now,
         updatedAt: now,
       };
@@ -1117,7 +1212,7 @@ export async function handleMriApi(req: IncomingMessage, res: ServerResponse): P
     }
 
     if (method === 'POST' && path === '/scan/reply') {
-      const { student } = requireStudent(db, req);
+      const { student, classroom } = requireStudent(db, req);
       const body = await readJson(req);
       const sessionId = asString(body.sessionId, '세션', 1, 80);
       const session = store.findSession(db, sessionId);
@@ -1201,7 +1296,8 @@ export async function handleMriApi(req: IncomingMessage, res: ServerResponse): P
           reasoning: session.studentReasoning,
         });
         reply = draft;
-        if (aiMode() === 'ai' && !getAiBudgetStatus(db).blocked) {
+        const aiAccess = classroomAiAccess(db, classroom);
+        if (aiAccess && !getAiBudgetStatus(db, new Date(), aiAccess.teacher.uid).blocked) {
           const attempts: AiAttemptEvent[] = [];
           const polished = await polishOmiReply({
             problem,
@@ -1211,12 +1307,14 @@ export async function handleMriApi(req: IncomingMessage, res: ServerResponse): P
             transcript: session.turns.map((turn) => ({ role: turn.role, text: turn.text })),
             draft,
             sessionId: session.id,
+            apiKey: aiAccess.apiKey,
             onAttempt: (event) => attempts.push(event),
           });
           recordAiAttempts(db, student.uid, 'student', 'scan.reply', attempts, {
             subject: problem.subject,
             classroomCode: session.classroomCode,
             sessionId: session.id,
+            aiKeyOwnerUid: aiAccess.teacher.uid,
           });
           if (polished) {
             reply = polished.reply;
@@ -1289,8 +1387,13 @@ export async function handleMriApi(req: IncomingMessage, res: ServerResponse): P
       let diagnosisSource: 'ai' | 'rules' = 'rules';
       let aiFallbackReason: string | undefined;
 
-      if (aiMode() === 'ai') {
-        const budget = getAiBudgetStatus(db);
+      const classroom = store.findClassroom(db, session.classroomCode);
+      const aiAccess = classroomAiAccess(db, classroom);
+      if (session.aiMode === 'ai' && !aiAccess) {
+        aiFallbackReason = 'no_api_key';
+      }
+      if (aiAccess) {
+        const budget = getAiBudgetStatus(db, new Date(), aiAccess.teacher.uid);
         if (budget.blocked) {
           aiFallbackReason = 'budget_limit';
         } else {
@@ -1304,12 +1407,14 @@ export async function handleMriApi(req: IncomingMessage, res: ServerResponse): P
             draftDiagnosis: diagnosis,
             draftPrescription: prescription,
             sessionId: session.id,
+            apiKey: aiAccess.apiKey,
             onAttempt: (event) => attempts.push(event),
           });
           recordAiAttempts(db, student.uid, 'student', 'scan.finish', attempts, {
             subject: problem.subject,
             classroomCode: session.classroomCode,
             sessionId: session.id,
+            aiKeyOwnerUid: aiAccess.teacher.uid,
           });
           if (aiResult) {
             const allowedConcepts = new Set([
@@ -1534,19 +1639,60 @@ export async function handleMriApi(req: IncomingMessage, res: ServerResponse): P
       const problems = db.problems
         .filter((problem) => problem.teacherId === teacher.uid)
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      const teacherUsage = scopedAiUsage(db, teacher);
       const response: TeacherBootstrap = {
         teacher,
         classrooms,
         problems: problems.map(publicProblem),
         sessions: sortSummaries(sessions.map((session) => toSummary(db, session))),
         students,
-        metrics: buildTeacherMetrics(db, sessions),
+        metrics: buildTeacherMetrics(sessions, teacherUsage),
         heatmap: buildHeatmap(sessions),
         errorDistribution: buildErrorDistribution(sessions),
-        aiMode: aiMode(),
-        aiUsage: buildAiUsage(db),
+        aiMode: teacherAiMode(db, teacher),
+        aiConnection: aiConnectionStatus(db, teacher.uid, aiModel()),
+        aiUsage: buildAiUsage(teacherUsage),
       };
       sendJson(res, 200, response);
+      return;
+    }
+
+    if (method === 'GET' && path === '/teacher/ai-key') {
+      const teacher = requireTeacher(db, req);
+      sendJson(res, 200, teacherAiKeyResponse(db, teacher));
+      return;
+    }
+
+    if (method === 'PUT' && path === '/teacher/ai-key') {
+      const teacher = requireTeacher(db, req);
+      const body = await readJson(req);
+      const apiKey = parseGeminiApiKey(body.apiKey);
+      await ensureGeminiKeyValid(apiKey);
+      saveTeacherApiKey(db, teacher.uid, apiKey, store.nowIso());
+      store.appendAudit(db, {
+        action: 'ai.key.connect',
+        actorUid: teacher.uid,
+        actorRole: 'teacher',
+        target: `${AI_PROVIDER}:${aiModel()}`,
+      });
+      await store.saveDatabase(db);
+      sendJson(res, 200, teacherAiKeyResponse(db, teacher));
+      return;
+    }
+
+    if (method === 'DELETE' && path === '/teacher/ai-key') {
+      const teacher = requireTeacher(db, req);
+      const removed = removeTeacherApiKey(db, teacher.uid);
+      if (removed) {
+        store.appendAudit(db, {
+          action: 'ai.key.disconnect',
+          actorUid: teacher.uid,
+          actorRole: 'teacher',
+          target: AI_PROVIDER,
+        });
+        await store.saveDatabase(db);
+      }
+      sendJson(res, 200, teacherAiKeyResponse(db, teacher));
       return;
     }
 
@@ -1567,6 +1713,9 @@ export async function handleMriApi(req: IncomingMessage, res: ServerResponse): P
         evalScenarios: TEACHER_EVAL_SCENARIOS,
         evalLabels: teacherEvalLabels(db, teacher),
         classroomFilter,
+        classroomCodes: teacherClassrooms(db, teacher).map((classroom) => classroom.code),
+        ownerUid: teacher.uid,
+        aiMode: teacherAiMode(db, teacher),
         excludedSamples: allSessions.length - sessions.length,
       });
       sendJson(res, 200, analytics);
@@ -1590,6 +1739,9 @@ export async function handleMriApi(req: IncomingMessage, res: ServerResponse): P
         evalScenarios: TEACHER_EVAL_SCENARIOS,
         evalLabels: teacherEvalLabels(db, teacher),
         classroomFilter,
+        classroomCodes: teacherClassrooms(db, teacher).map((classroom) => classroom.code),
+        ownerUid: teacher.uid,
+        aiMode: teacherAiMode(db, teacher),
         excludedSamples: allSessions.length - sessions.length,
       });
       sendCsv(

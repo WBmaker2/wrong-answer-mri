@@ -5,13 +5,13 @@ import { mriApiPlugin } from './server/vitePlugin';
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const serverKeys = [
-    'OPENCODE_API_KEY',
-    'OPENCODE_BASE_URL',
-    'OPENCODE_MODEL',
-    'OPENCODE_USER_AGENT',
-    'OPENCODE_MOCK',
-    'OPENCODE_INPUT_COST_PER_MTOK',
-    'OPENCODE_OUTPUT_COST_PER_MTOK',
+    'GEMINI_BASE_URL',
+    'GEMINI_MODEL',
+    'GEMINI_INPUT_COST_PER_MTOK',
+    'GEMINI_OUTPUT_COST_PER_MTOK',
+    'MRI_AI_INPUT_COST_PER_MTOK',
+    'MRI_AI_OUTPUT_COST_PER_MTOK',
+    'MRI_CREDENTIAL_SECRET',
     'MRI_AI_DAILY_CALL_LIMIT',
     'MRI_AI_DAILY_TOKEN_LIMIT',
     'MRI_AI_MONTHLY_COST_LIMIT_USD',

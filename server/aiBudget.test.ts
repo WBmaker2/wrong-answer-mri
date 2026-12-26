@@ -17,6 +17,7 @@ function db(usage: Database['aiUsage'] = []): Database {
     sessions: [],
     reports: [],
     aiUsage: usage,
+    aiCredentials: [],
     auditLogs: [],
     evalLabels: [],
     caseCounter: 1,
@@ -48,8 +49,8 @@ afterEach(() => {
   delete process.env.MRI_AI_DAILY_CALL_LIMIT;
   delete process.env.MRI_AI_DAILY_TOKEN_LIMIT;
   delete process.env.MRI_AI_MONTHLY_COST_LIMIT_USD;
-  delete process.env.OPENCODE_INPUT_COST_PER_MTOK;
-  delete process.env.OPENCODE_OUTPUT_COST_PER_MTOK;
+  delete process.env.GEMINI_INPUT_COST_PER_MTOK;
+  delete process.env.GEMINI_OUTPUT_COST_PER_MTOK;
 });
 
 describe('AI budget guard', () => {
@@ -103,8 +104,8 @@ describe('AI budget guard', () => {
     process.env.MRI_AI_DAILY_CALL_LIMIT = '0';
     process.env.MRI_AI_DAILY_TOKEN_LIMIT = '0';
     process.env.MRI_AI_MONTHLY_COST_LIMIT_USD = '1';
-    process.env.OPENCODE_INPUT_COST_PER_MTOK = '2';
-    process.env.OPENCODE_OUTPUT_COST_PER_MTOK = '10';
+    process.env.GEMINI_INPUT_COST_PER_MTOK = '2';
+    process.env.GEMINI_OUTPUT_COST_PER_MTOK = '10';
     const status = getAiBudgetStatus(
       db([
         usage({
@@ -140,5 +141,19 @@ describe('AI budget guard', () => {
     );
     expect(status.costThisMonthUsd).toBe(0);
     expect(status.blocked).toBe(false);
+  });
+
+  it('scopes call and token limits to the connected teacher key owner', () => {
+    process.env.MRI_AI_DAILY_CALL_LIMIT = '2';
+    const teacherA = { ...usage({ id: 'a1', calls: 2, inputTokens: 10, outputTokens: 10 }), aiKeyOwnerUid: 'teacher-a' };
+    const teacherB = { ...usage({ id: 'b1', calls: 1, inputTokens: 10, outputTokens: 10 }), aiKeyOwnerUid: 'teacher-b' };
+
+    const statusB = getAiBudgetStatus(db([teacherA, teacherB]), NOW, 'teacher-b');
+    expect(statusB.callsToday).toBe(1);
+    expect(statusB.blocked).toBe(false);
+
+    const statusA = getAiBudgetStatus(db([teacherA, teacherB]), NOW, 'teacher-a');
+    expect(statusA.callsToday).toBe(2);
+    expect(statusA.blocked).toBe(true);
   });
 });

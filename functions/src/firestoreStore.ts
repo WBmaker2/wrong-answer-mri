@@ -59,6 +59,7 @@ export function createFirestoreStorage(firestore: Firestore): StorageAdapter {
       sessionSnapshots,
       reportSnapshots,
       usageSnapshots,
+      credentialSnapshots,
       auditSnapshots,
       evalLabelSnapshots,
     ] = await Promise.all([
@@ -71,6 +72,7 @@ export function createFirestoreStorage(firestore: Firestore): StorageAdapter {
       firestore.collection('sessions').orderBy('updatedAt', 'desc').get(),
       firestore.collection('reports').orderBy('createdAt', 'desc').get(),
       firestore.collection('aiUsage').orderBy('createdAt', 'desc').limit(1000).get(),
+      firestore.collection('aiCredentials').get(),
       firestore.collection('auditLogs').orderBy('createdAt', 'desc').limit(500).get(),
       firestore.collection('evalLabels').get(),
     ]);
@@ -91,6 +93,7 @@ export function createFirestoreStorage(firestore: Firestore): StorageAdapter {
       sessions: docsToArray(sessionSnapshots.docs),
       reports: docsToArray(reportSnapshots.docs),
       aiUsage: docsToArray(usageSnapshots.docs),
+      aiCredentials: docsToArray(credentialSnapshots.docs),
       auditLogs: docsToArray(auditSnapshots.docs),
       evalLabels: docsToArray(evalLabelSnapshots.docs),
       caseCounter: typeof meta.caseCounter === 'number' ? meta.caseCounter : 1,

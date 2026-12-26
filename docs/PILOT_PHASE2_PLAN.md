@@ -74,7 +74,7 @@
 - `AiUsageRecord.subject`, `classroomCode`, `outcome`, `totalLatencyMs`, `sessionId`
 - AI 호출 래퍼의 `onAttempt` 콜백: 성공·거절·재시도 모든 호출의 토큰과 지연을 기록
 
-비용은 `OPENCODE_INPUT_COST_PER_MTOK`, `OPENCODE_OUTPUT_COST_PER_MTOK`(USD/100만 토큰)로 계산합니다. 단가가 비어 있으면 토큰만 보여 주고 비용은 `—`로 표시합니다.
+비용은 `GEMINI_INPUT_COST_PER_MTOK`, `GEMINI_OUTPUT_COST_PER_MTOK`(USD/100만 토큰)로 계산합니다. 단가가 비어 있으면 토큰만 보여 주고 비용은 `—`로 표시합니다.
 
 ### 2.3 이미지 업로드 저장소와 이미지 자료 문제
 

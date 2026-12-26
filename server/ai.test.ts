@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Diagnosis, OmiReply, Prescription } from '../shared/contracts';
-import { classifyWithAi, polishOmiReply } from './ai';
+import { classifyWithAi, polishOmiReply, verifyGeminiApiKey } from './ai';
 import { SEED_ANSWER_KEYS, SEED_PROBLEMS } from './seed/problems';
 
 const problem = SEED_PROBLEMS.find((item) => item.id === 'frac-compare-01')!;
@@ -42,13 +42,23 @@ const draftPrescription: Prescription = {
   nextQuestion: '분수를 비교할 때 무엇을 먼저 볼까요?',
 };
 
+function geminiResponse(content: string) {
+  return {
+    candidates: [
+      {
+        content: { parts: [{ text: content }] },
+        finishReason: 'STOP',
+      },
+    ],
+    usageMetadata: { promptTokenCount: 12, candidatesTokenCount: 34 },
+  };
+}
+
 function mockRawReply(content: string) {
   const fetchMock = vi.fn().mockResolvedValue({
     ok: true,
-    json: async () => ({
-      choices: [{ message: { content } }],
-      usage: { prompt_tokens: 12, completion_tokens: 34 },
-    }),
+    status: 200,
+    json: async () => geminiResponse(content),
   });
   vi.stubGlobal('fetch', fetchMock);
   return fetchMock;
@@ -63,10 +73,8 @@ function mockReplySequence(payloads: unknown[]) {
   for (const payload of payloads) {
     fetchMock.mockResolvedValueOnce({
       ok: true,
-      json: async () => ({
-        choices: [{ message: { content: JSON.stringify(payload) } }],
-        usage: { prompt_tokens: 12, completion_tokens: 34 },
-      }),
+      status: 200,
+      json: async () => geminiResponse(JSON.stringify(payload)),
     });
   }
   vi.stubGlobal('fetch', fetchMock);
@@ -74,14 +82,14 @@ function mockReplySequence(payloads: unknown[]) {
 }
 
 beforeEach(() => {
-  process.env.OPENCODE_API_KEY = 'test-key';
-  process.env.OPENCODE_MOCK = '0';
+  delete process.env.GEMINI_BASE_URL;
+  delete process.env.GEMINI_MODEL;
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  delete process.env.OPENCODE_API_KEY;
-  delete process.env.OPENCODE_MOCK;
+  delete process.env.GEMINI_BASE_URL;
+  delete process.env.GEMINI_MODEL;
 });
 
 describe('AI response validation', () => {
@@ -108,6 +116,7 @@ describe('AI response validation', () => {
       transcript,
       draft: draftReply,
       sessionId: 'ses_test',
+      apiKey: 'test-gemini-key',
     });
 
     expect(result?.reply.message).toContain('피자 8조각');
@@ -141,6 +150,7 @@ describe('AI response validation', () => {
       transcript,
       draft: draftReply,
       sessionId: 'ses_test',
+      apiKey: 'test-gemini-key',
     });
 
     expect(result?.reply.hypothesis.conceptTag).toBe('fraction-compare');
@@ -168,6 +178,7 @@ describe('AI response validation', () => {
       transcript,
       draft: draftReply,
       sessionId: 'ses_test',
+      apiKey: 'test-gemini-key',
     });
 
     expect(result).toBeNull();
@@ -200,6 +211,7 @@ describe('AI response validation', () => {
       draftDiagnosis,
       draftPrescription,
       sessionId: 'ses_test',
+      apiKey: 'test-gemini-key',
     });
     expect(valid?.diagnosis.conceptTag).toBe('fraction-compare');
     expect(valid?.prescription.title).toBe('분모는 조각 수예요');
@@ -217,6 +229,7 @@ describe('AI response validation', () => {
       draftDiagnosis,
       draftPrescription,
       sessionId: 'ses_test',
+      apiKey: 'test-gemini-key',
     });
     expect(leaked).toBeNull();
   });
@@ -248,10 +261,97 @@ describe('AI response validation', () => {
       transcript,
       draft: draftReply,
       sessionId: 'ses_test',
+      apiKey: 'test-gemini-key',
     });
 
     expect(result?.reply.message).toContain('피자 8조각');
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('calls Gemini with the teacher key header and JSON generation config', async () => {
+    const payload = {
+      message:
+        '‘분모가 크면 숫자가 커 보여서’라고 했어요. 피자 8조각과 4조각을 떠올려 볼까요?',
+      probeType: 'explain',
+      hypothesis: {
+        errorType: 'concept_gap',
+        conceptTag: 'fraction-compare',
+        confidence: 0.72,
+      },
+      evidence: ['분모가 크면 숫자가 커 보여서'],
+      shouldStop: false,
+      safety: { givesAnswer: false, shaming: false },
+    };
+    const fetchMock = mockReply(payload);
+
+    const result = await polishOmiReply({
+      problem,
+      key,
+      studentAnswer: '1/8',
+      studentReasoning: reasoning,
+      transcript,
+      draft: draftReply,
+      sessionId: 'ses_test',
+      apiKey: 'test-gemini-key',
+    });
+
+    expect(result?.usage).toEqual({ inputTokens: 12, outputTokens: 34 });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
+    );
+    expect((init.headers as Record<string, string>)['x-goog-api-key']).toBe('test-gemini-key');
+    const body = JSON.parse(String(init.body)) as {
+      systemInstruction?: { parts: Array<{ text: string }> };
+      contents: Array<{ role: string; parts: Array<{ text: string }> }>;
+      generationConfig: {
+        responseMimeType: string;
+        thinkingConfig?: { thinkingLevel: string };
+      };
+    };
+    expect(body.systemInstruction?.parts[0].text).toContain('오미');
+    expect(body.contents[0].role).toBe('user');
+    expect(body.generationConfig.responseMimeType).toBe('application/json');
+    expect(body.generationConfig.thinkingConfig?.thinkingLevel).toBe('MINIMAL');
+  });
+
+  it('verifies a Gemini key by checking the model endpoint', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 });
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(verifyGeminiApiKey('AIza-test-key')).resolves.toEqual({ ok: true });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite',
+    );
+    expect((init.headers as Record<string, string>)['x-goog-api-key']).toBe('AIza-test-key');
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({ ok: false, status: 403 }),
+    );
+    await expect(verifyGeminiApiKey('bad-key')).resolves.toEqual({
+      ok: false,
+      reason: 'invalid_key',
+    });
+  });
+
+  it('returns null without calling Google when no API key is supplied', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await polishOmiReply({
+      problem,
+      key,
+      studentAnswer: '1/8',
+      studentReasoning: reasoning,
+      transcript,
+      draft: draftReply,
+      sessionId: 'ses_test',
+      apiKey: '',
+    });
+
+    expect(result).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('retries a diagnosis rejected for answer leak once and accepts the correction', async () => {
@@ -284,6 +384,7 @@ describe('AI response validation', () => {
       draftDiagnosis,
       draftPrescription,
       sessionId: 'ses_test',
+      apiKey: 'test-gemini-key',
     });
 
     expect(result?.prescription.title).toBe('분모는 조각 수예요');

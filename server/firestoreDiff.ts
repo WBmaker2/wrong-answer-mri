@@ -10,6 +10,7 @@ export type CollectionName =
   | 'sessions'
   | 'reports'
   | 'aiUsage'
+  | 'aiCredentials'
   | 'auditLogs'
   | 'evalLabels';
 
@@ -123,6 +124,15 @@ export function diffDatabase(previous: Database | null, next: Database): Databas
     'aiUsage',
     previous ? entriesById(previous.aiUsage, (item) => item.id) : null,
     entriesById(next.aiUsage, (item) => item.id),
+    sets,
+    deletes,
+  );
+  diffMaps(
+    'aiCredentials',
+    previous
+      ? entriesById(previous.aiCredentials ?? [], (item) => item.teacherUid)
+      : null,
+    entriesById(next.aiCredentials ?? [], (item) => item.teacherUid),
     sets,
     deletes,
   );

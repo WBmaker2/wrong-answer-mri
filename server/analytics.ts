@@ -17,18 +17,18 @@ import type {
 import { SUBJECTS, subjectLabel } from '../shared/concepts';
 import type { AiUsageRecord, Database } from './store';
 import { TEACHER_EVAL_SCENARIOS } from './seed/evalScenarios';
-import { aiMode, aiModel } from './ai';
+import { aiModel } from './ai';
 
 export const PILOT_SUBJECTS: Subject[] = ['math', 'science', 'korean', 'social'];
 
 export function aiPricing(): PilotAnalytics['pricing'] {
   const input = Number(
-    process.env.OPENCODE_INPUT_COST_PER_MTOK ??
+    process.env.GEMINI_INPUT_COST_PER_MTOK ??
       process.env.MRI_AI_INPUT_COST_PER_MTOK ??
       0,
   );
   const output = Number(
-    process.env.OPENCODE_OUTPUT_COST_PER_MTOK ??
+    process.env.GEMINI_OUTPUT_COST_PER_MTOK ??
       process.env.MRI_AI_OUTPUT_COST_PER_MTOK ??
       0,
   );
@@ -186,10 +186,21 @@ function canIncludeUsage(
   record: AiUsageRecord,
   subject: Subject | null,
   classroomFilter?: string,
+  scope?: { ownerUid?: string; classroomCodes?: Set<string> },
 ): boolean {
   if (subject && record.subject !== subject) return false;
   if (classroomFilter && record.classroomCode && record.classroomCode !== classroomFilter) return false;
   if (classroomFilter && !record.classroomCode) return false;
+  if (scope?.ownerUid && record.aiKeyOwnerUid && record.aiKeyOwnerUid !== scope.ownerUid) {
+    return false;
+  }
+  if (scope?.classroomCodes) {
+    if (record.classroomCode) {
+      if (!scope.classroomCodes.has(record.classroomCode)) return false;
+    } else if (record.aiKeyOwnerUid !== scope.ownerUid) {
+      return false;
+    }
+  }
   return true;
 }
 
@@ -341,12 +352,19 @@ export function buildPilotAnalytics(options: {
   evalScenarios?: EvalScenario[];
   evalLabels?: TeacherEvalLabel[];
   classroomFilter?: string;
+  classroomCodes?: string[];
+  ownerUid?: string;
+  aiMode?: 'ai' | 'rules';
   excludedSamples?: number;
 }): PilotAnalytics {
   const { db, sessions } = options;
   const evalScenarios = options.evalScenarios ?? TEACHER_EVAL_SCENARIOS;
   const evalLabels = options.evalLabels ?? db.evalLabels;
   const pricing = aiPricing();
+  const usageScope = {
+    ownerUid: options.ownerUid,
+    classroomCodes: options.classroomCodes ? new Set(options.classroomCodes) : undefined,
+  };
   const problemMap = new Map(db.problems.map((problem: Problem) => [problem.id, problem]));
   const subjectOf = (session: DiagnosticSession): Subject | null =>
     problemMap.get(session.problemId)?.subject ?? null;
@@ -354,7 +372,7 @@ export function buildPilotAnalytics(options: {
   const summary = emptyStats();
   applySessions(summary, sessions);
   const summaryUsage = db.aiUsage.filter((record) =>
-    canIncludeUsage(record, null, options.classroomFilter),
+    canIncludeUsage(record, null, options.classroomFilter, usageScope),
   );
   addUsage(summary, summaryUsage, pricing);
   addUsageLatency(summary, summaryUsage);
@@ -368,7 +386,7 @@ export function buildPilotAnalytics(options: {
     };
     applySessions(stats, subjectSessions);
     const usage = db.aiUsage.filter((record) =>
-      canIncludeUsage(record, subject, options.classroomFilter),
+      canIncludeUsage(record, subject, options.classroomFilter, usageScope),
     );
     addUsage(stats, usage, pricing);
     addUsageLatency(stats, usage);
@@ -377,7 +395,7 @@ export function buildPilotAnalytics(options: {
 
   return {
     generatedAt: new Date().toISOString(),
-    aiMode: aiMode(),
+    aiMode: options.aiMode ?? 'rules',
     model: aiModel(),
     pricing,
     summary,
