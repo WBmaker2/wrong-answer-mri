@@ -62,7 +62,11 @@ export interface TokenRecord {
   createdAt: string;
   /** 30일 세션 만료 시각입니다. 기존 토큰은 createdAt 기준으로 계산합니다. */
   expiresAt?: string;
+  /** 교사 토큰을 발급한 로그인 방식입니다. 배포 환경은 google만 인정합니다. */
+  authMethod?: TeacherAuthMethod;
 }
+
+export type TeacherAuthMethod = 'google' | 'code';
 
 export const SESSION_TTL_DAYS = 30;
 export const AUDIT_LOG_TTL_DAYS = 90;
@@ -250,6 +254,7 @@ export function issueToken(
   db: Database,
   role: 'student' | 'teacher',
   accountUid: string,
+  authMethod?: TeacherAuthMethod,
 ): string {
   const token = `tok_${role}_${randomUUID().replace(/-/g, '')}`;
   const createdAt = nowIso();
@@ -258,6 +263,7 @@ export function issueToken(
     uid: accountUid,
     createdAt,
     expiresAt: new Date(Date.parse(createdAt) + SESSION_TTL_DAYS * DAY_MS).toISOString(),
+    ...(authMethod ? { authMethod } : {}),
   };
   const accountTokens = Object.entries(db.tokens)
     .filter(([, value]) => value.uid === accountUid)

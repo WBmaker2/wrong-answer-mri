@@ -327,13 +327,6 @@ export interface TeacherAiKeyResponse {
   budget: AiBudgetStatus;
 }
 
-export interface GeminiKeyVerifyResponse {
-  ok: true;
-  provider: 'gemini';
-  model: string;
-  keyHint: string;
-}
-
 export interface TeacherBootstrap {
   teacher: TeacherProfile;
   classrooms: Classroom[];

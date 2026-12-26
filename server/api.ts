@@ -53,7 +53,7 @@ import {
 import { answersMatch } from '../shared/textMatch';
 import { isAllowedMediaUrl } from '../shared/media';
 import * as store from './store';
-import { getExternalAuth } from './externalAuth';
+import { getExternalAuth, TeacherAllowlistUnavailableError } from './externalAuth';
 import {
   AI_PROVIDER,
   aiModel,
@@ -66,7 +66,6 @@ import {
 import {
   aiConnectionStatus,
   getTeacherApiKey,
-  maskApiKey,
   removeTeacherApiKey,
   saveTeacherApiKey,
 } from './aiKeys';
@@ -237,9 +236,23 @@ function requireStudent(
   return { student, classroom };
 }
 
+/**
+ * In the deployed app only sessions issued after a Google allowlist check are
+ * valid. This also cuts off older sessions that a Gemini API key alone opened.
+ */
+function resolveTeacherToken(
+  db: store.Database,
+  token: string | undefined,
+): store.TokenRecord | null {
+  const record = store.resolveToken(db, token, 'teacher');
+  if (!record) return null;
+  if (getExternalAuth() && record.authMethod !== 'google') return null;
+  return record;
+}
+
 function requireTeacher(db: store.Database, req: IncomingMessage): TeacherProfile {
   const token = getToken(req);
-  const record = store.resolveToken(db, token, 'teacher');
+  const record = resolveTeacherToken(db, token);
   if (!record) throw new HttpError(401, 'AUTH_REQUIRED', '교사 로그인이 필요해요.');
   const teacher = store.findTeacher(db, record.uid);
   if (!teacher) throw new HttpError(401, 'AUTH_REQUIRED', '교사 정보를 찾을 수 없어요.');
@@ -442,26 +455,6 @@ async function ensureGeminiKeyValid(apiKey: string): Promise<void> {
     'Google Gemini API에 연결하지 못해 잠시 뒤 다시 시도해 주세요.',
     true,
   );
-}
-
-function primaryTeacherForLogin(db: store.Database): TeacherProfile {
-  const teachers = [...db.teachers].sort((a, b) => {
-    if (Boolean(a.isDemo) !== Boolean(b.isDemo)) return a.isDemo ? -1 : 1;
-    return b.classroomCodes.length - a.classroomCodes.length;
-  });
-  if (teachers[0]) return teachers[0];
-  const teacher: TeacherProfile = {
-    uid: store.newId('teacher_'),
-    email: 'teacher@mri-lab.local',
-    name: '선생님',
-    classroomCodes: db.classrooms.map((classroom) => classroom.code),
-  };
-  db.teachers.push(teacher);
-  for (const classroom of db.classrooms) {
-    classroom.teacherId = teacher.uid;
-    classroom.teacherName = teacher.name;
-  }
-  return teacher;
 }
 
 function buildTeacherMetrics(
@@ -1060,7 +1053,7 @@ export async function handleMriApi(req: IncomingMessage, res: ServerResponse): P
 
     if (method === 'POST' && path === '/teacher/login') {
       if (process.env.MRI_ALLOW_CODE_LOGIN === '0') {
-        throw new HttpError(403, 'CODE_LOGIN_DISABLED', 'Gemini API 키로 교사실에 입장해 주세요.');
+        throw new HttpError(403, 'CODE_LOGIN_DISABLED', 'Google 교사 로그인을 이용해 주세요.');
       }
       const body = await readJson(req);
       const code = asString(body.code, '교사 확인 코드', 2, 40);
@@ -1070,37 +1063,67 @@ export async function handleMriApi(req: IncomingMessage, res: ServerResponse): P
       }
       const teacher = db.teachers.find((item) => item.uid === 'teacher-kim') ?? db.teachers[0];
       if (!teacher) throw new HttpError(500, 'TEACHER_NOT_FOUND', '교사 정보를 찾을 수 없어요.');
-      const token = store.issueToken(db, 'teacher', teacher.uid);
+      const token = store.issueToken(db, 'teacher', teacher.uid, 'code');
       await store.saveDatabase(db);
       sendJson(res, 200, { token, role: 'teacher', teacher });
       return;
     }
 
-    if (method === 'POST' && path === '/teacher/gemini-key/verify') {
-      const body = await readJson(req);
-      const apiKey = parseGeminiApiKey(body.apiKey);
-      await ensureGeminiKeyValid(apiKey);
-      sendJson(res, 200, {
-        ok: true,
-        provider: AI_PROVIDER,
-        model: aiModel(),
-        keyHint: maskApiKey(apiKey),
-      });
-      return;
-    }
-
-    if (method === 'POST' && path === '/teacher/gemini-login') {
-      const body = await readJson(req);
-      const apiKey = parseGeminiApiKey(body.apiKey);
-      await ensureGeminiKeyValid(apiKey);
-      const teacher = primaryTeacherForLogin(db);
-      saveTeacherApiKey(db, teacher.uid, apiKey, store.nowIso());
-      const token = store.issueToken(db, 'teacher', teacher.uid);
+    if (method === 'POST' && path === '/teacher/firebase-login') {
+      if (!externalAuth) {
+        throw new HttpError(
+          404,
+          'FIREBASE_AUTH_NOT_CONFIGURED',
+          'Firebase 교사 로그인이 설정되지 않았어요.',
+        );
+      }
+      const authToken = getToken(req);
+      if (!authToken) {
+        throw new HttpError(401, 'FIREBASE_AUTH_REQUIRED', 'Google 로그인이 필요해요.');
+      }
+      let identity;
+      try {
+        identity = await externalAuth.verifyTeacher(authToken);
+      } catch (error) {
+        if (error instanceof TeacherAllowlistUnavailableError) {
+          throw new HttpError(
+            503,
+            'TEACHER_CHECK_UNAVAILABLE',
+            '교사 계정을 확인하지 못했어요. 잠시 뒤 다시 시도해 주세요.',
+            true,
+          );
+        }
+        throw new HttpError(403, 'TEACHER_NOT_ALLOWED', '승인된 교사만 들어갈 수 있어요.');
+      }
+      if (!identity.email) {
+        throw new HttpError(
+          403,
+          'TEACHER_EMAIL_REQUIRED',
+          '이메일이 확인된 Google 계정으로 로그인해 주세요.',
+        );
+      }
+      const loginEmail = identity.email.toLowerCase();
+      let teacher = db.teachers.find(
+        (item) =>
+          item.email.toLowerCase() === loginEmail ||
+          item.emails?.some((email) => email.toLowerCase() === loginEmail),
+      );
+      if (!teacher) {
+        teacher = {
+          uid: identity.uid,
+          email: identity.email,
+          emails: [identity.email],
+          name: identity.name?.trim() || '선생님',
+          classroomCodes: [],
+        };
+        db.teachers.push(teacher);
+      }
+      const token = store.issueToken(db, 'teacher', teacher.uid, 'google');
       store.appendAudit(db, {
-        action: 'teacher.gemini_login',
+        action: 'teacher.google_login',
         actorUid: teacher.uid,
         actorRole: 'teacher',
-        target: `${AI_PROVIDER}:${aiModel()}`,
+        target: teacher.uid,
       });
       await store.saveDatabase(db);
       sendJson(res, 200, { token, role: 'teacher', teacher });
@@ -1585,7 +1608,8 @@ export async function handleMriApi(req: IncomingMessage, res: ServerResponse): P
     const sessionMatch = path.match(/^\/sessions\/([^/]+)$/);
     if (method === 'GET' && sessionMatch) {
       const token = getToken(req);
-      const tokenRecord = token ? db.tokens[token] : undefined;
+      const tokenRecord =
+        store.resolveToken(db, token, 'student') ?? resolveTeacherToken(db, token);
       if (!tokenRecord) throw new HttpError(401, 'AUTH_REQUIRED', '다시 로그인해 주세요.');
       const session = store.findSession(db, sessionMatch[1]);
       if (!session) throw new HttpError(404, 'SESSION_NOT_FOUND', '스캔을 찾을 수 없어요.');

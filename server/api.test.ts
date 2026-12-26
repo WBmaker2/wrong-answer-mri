@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import type { Database } from './store';
 import * as store from './store';
-import { configureExternalAuth } from './externalAuth';
+import { configureExternalAuth, TeacherAllowlistUnavailableError } from './externalAuth';
 import { handleMriApi } from './api';
 import { configureUploadStore } from './uploads';
 
@@ -86,6 +86,19 @@ beforeAll(async () => {
     verifyStudent: async (token) => {
       if (token === 'student-id-token') return { uid: 'firebase-student-1' };
       throw new Error('invalid student token');
+    },
+    verifyTeacher: async (token) => {
+      if (token === 'teacher-id-token') {
+        return { uid: 'google-teacher-1', email: 'Teacher@mri-lab.local', name: '구글 이름' };
+      }
+      if (token === 'teacher-alias-token') {
+        return { uid: 'google-teacher-2', email: 'teacher.alias@mri-lab.local' };
+      }
+      if (token === 'new-teacher-token') {
+        return { uid: 'google-teacher-3', email: 'new.teacher@mri-lab.local', name: '새 선생님' };
+      }
+      if (token === 'allowlist-down-token') throw new TeacherAllowlistUnavailableError('down');
+      throw new Error('TEACHER_NOT_ALLOWED');
     },
     verifyAppCheck: async (token) => {
       if (token === 'app-check-token') return;
@@ -258,22 +271,15 @@ describe('firebase-auth API bridge', () => {
     expect(rejoined.json.student.classroomCode).toBe('MRI-6-1');
   });
 
-  it('signs a teacher in with a Gemini BYOK key and exposes their seeded classrooms', async () => {
-    const invalid = await request('/api/teacher/gemini-login', {
+  it('signs an allowlisted Google teacher in and exposes their seeded classrooms', async () => {
+    const login = await request('/api/teacher/firebase-login', {
       method: 'POST',
-      body: { apiKey: 'AIza-invalid-key-0000' },
-    });
-    expect(invalid.status).toBe(400);
-    expect(invalid.json.error.code).toBe('AI_KEY_INVALID');
-
-    const login = await request('/api/teacher/gemini-login', {
-      method: 'POST',
-      body: { apiKey: VALID_GEMINI_KEY },
+      token: 'teacher-id-token',
+      body: {},
     });
     expect(login.status).toBe(200);
     expect(login.json.teacher.email).toBe('teacher@mri-lab.local');
     expect(login.json.teacher.classroomCodes).toHaveLength(4);
-    expect(JSON.stringify(login.json)).not.toContain(VALID_GEMINI_KEY);
     teacherToken = login.json.token;
 
     const bootstrap = await request('/api/teacher/bootstrap', {
@@ -284,47 +290,113 @@ describe('firebase-auth API bridge', () => {
     expect(bootstrap.json.classrooms).toHaveLength(4);
     expect(bootstrap.json.sessions).toHaveLength(8);
     expect(bootstrap.json.students.length).toBeGreaterThanOrEqual(7);
-    expect(bootstrap.json.aiMode).toBe('ai');
-    expect(bootstrap.json.aiConnection.connected).toBe(true);
-    expect(JSON.stringify(bootstrap.json)).not.toContain(VALID_GEMINI_KEY);
-
-    const stored = await store.loadDatabase();
-    const teacher = stored.teachers.find((item) => item.email === 'teacher@mri-lab.local')!;
-    const credential = stored.aiCredentials.find((item) => item.teacherUid === teacher.uid)!;
-    expect(credential.encryptedKey.startsWith('enc:v1:')).toBe(true);
-    expect(credential.encryptedKey).not.toContain(VALID_GEMINI_KEY);
-
-    // Leave the key disconnected so the BYOK flow test below starts clean.
-    const disconnected = await request('/api/teacher/ai-key', {
-      method: 'DELETE',
-      token: teacherToken,
-    });
-    expect(disconnected.status).toBe(200);
-    expect(disconnected.json.connection.connected).toBe(false);
+    expect(bootstrap.json.aiMode).toBe('rules');
   });
 
-  it('checks a Gemini key in the login popup without saving it', async () => {
-    const invalid = await request('/api/teacher/gemini-key/verify', {
-      method: 'POST',
-      body: { apiKey: 'AIza-invalid-key-0000' },
-    });
-    expect(invalid.status).toBe(400);
-    expect(invalid.json.error.code).toBe('AI_KEY_INVALID');
-
-    const verified = await request('/api/teacher/gemini-key/verify', {
-      method: 'POST',
+  it('never lets a valid Gemini key open the teacher area', async () => {
+    const before = await store.loadDatabase();
+    for (const path of ['/api/teacher/gemini-login', '/api/teacher/gemini-key/verify']) {
+      const response = await request(path, {
+        method: 'POST',
+        body: { apiKey: VALID_GEMINI_KEY },
+      });
+      expect(response.status).toBe(404);
+      expect(response.json.token).toBeUndefined();
+    }
+    const connect = await request('/api/teacher/ai-key', {
+      method: 'PUT',
       body: { apiKey: VALID_GEMINI_KEY },
     });
-    expect(verified.status).toBe(200);
-    expect(verified.json).toEqual({
-      ok: true,
-      provider: 'gemini',
-      model: 'gemini-3.5-flash-lite',
-      keyHint: '••••1234',
-    });
-    expect(JSON.stringify(verified.json)).not.toContain(VALID_GEMINI_KEY);
+    expect(connect.status).toBe(401);
+    const after = await store.loadDatabase();
+    expect(after.aiCredentials).toHaveLength(0);
+    expect(Object.keys(after.tokens)).toEqual(Object.keys(before.tokens));
+  });
+
+  it('rejects missing, unapproved and uncheckable teacher identities', async () => {
+    const login = (token: string | null) =>
+      request('/api/teacher/firebase-login', { method: 'POST', token, body: {} });
+
+    const missing = await login(null);
+    expect(missing.status).toBe(401);
+    expect(missing.json.error.code).toBe('FIREBASE_AUTH_REQUIRED');
+
+    for (const token of ['bad-teacher-token', 'student-id-token', studentToken]) {
+      const rejected = await login(token);
+      expect(rejected.status).toBe(403);
+      expect(rejected.json.error.code).toBe('TEACHER_NOT_ALLOWED');
+    }
+
+    const outage = await login('allowlist-down-token');
+    expect(outage.status).toBe(503);
+    expect(outage.json.error.code).toBe('TEACHER_CHECK_UNAVAILABLE');
+  });
+
+  it('cuts off teacher sessions that were not opened with Google', async () => {
     const db = await store.loadDatabase();
-    expect(db.aiCredentials).toHaveLength(0);
+    const teacher = db.teachers.find((item) => item.email === 'teacher@mri-lab.local')!;
+    // Same shape as the sessions the old Gemini-key login left in Firestore.
+    const oldToken = store.issueToken(db, 'teacher', teacher.uid);
+    const sessionId = db.sessions[0].id;
+    await store.saveDatabase(db);
+
+    for (const path of ['/api/teacher/bootstrap', '/api/teacher/ai-key', `/api/sessions/${sessionId}`]) {
+      const blocked = await request(path, { token: oldToken });
+      expect(blocked.status).toBe(401);
+      expect(blocked.json.error.code).toBe('AUTH_REQUIRED');
+      const allowed = await request(path, { token: teacherToken });
+      expect(allowed.status).toBe(200);
+    }
+  });
+
+  it('does not open a scan with an expired session', async () => {
+    const db = await store.loadDatabase();
+    const teacher = db.teachers.find((item) => item.email === 'teacher@mri-lab.local')!;
+    const expired = store.issueToken(db, 'teacher', teacher.uid, 'google');
+    db.tokens[expired].expiresAt = '2020-01-01T00:00:00.000Z';
+    await store.saveDatabase(db);
+    const blocked = await request(`/api/sessions/${db.sessions[0].id}`, { token: expired });
+    expect(blocked.status).toBe(401);
+  });
+
+  it('maps a linked Google account to the same teacher and isolates a new one', async () => {
+    const db = await store.loadDatabase();
+    const primary = db.teachers.find((item) => item.email === 'teacher@mri-lab.local')!;
+    primary.emails = [...(primary.emails ?? []), 'teacher.alias@mri-lab.local'];
+    await store.saveDatabase(db);
+
+    const alias = await request('/api/teacher/firebase-login', {
+      method: 'POST',
+      token: 'teacher-alias-token',
+      body: {},
+    });
+    expect(alias.status).toBe(200);
+    expect(alias.json.teacher.uid).toBe(primary.uid);
+
+    const other = await request('/api/teacher/firebase-login', {
+      method: 'POST',
+      token: 'new-teacher-token',
+      body: {},
+    });
+    expect(other.status).toBe(200);
+    expect(other.json.teacher.uid).toBe('google-teacher-3');
+    const otherToken = other.json.token as string;
+    const bootstrap = await request('/api/teacher/bootstrap', { token: otherToken });
+    expect(bootstrap.json.classrooms).toHaveLength(0);
+    expect(bootstrap.json.sessions).toHaveLength(0);
+    const foreign = await request(`/api/sessions/${db.sessions[0].id}`, { token: otherToken });
+    expect(foreign.status).toBe(403);
+
+    // A colleague's key stays on their own account.
+    const connected = await request('/api/teacher/ai-key', {
+      method: 'PUT',
+      token: otherToken,
+      body: { apiKey: VALID_GEMINI_KEY },
+    });
+    expect(connected.status).toBe(200);
+    const mine = await request('/api/teacher/ai-key', { token: teacherToken });
+    expect(mine.json.connection.connected).toBe(false);
+    await request('/api/teacher/ai-key', { method: 'DELETE', token: otherToken });
   });
 
   it('exposes pilot analytics and the teacher label scenarios', async () => {

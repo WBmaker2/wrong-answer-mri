@@ -12,7 +12,7 @@
 - 파일럿 2단계 계획: [`docs/PILOT_PHASE2_PLAN.md`](docs/PILOT_PHASE2_PLAN.md)
 - 업데이트 내역: [`docs/UPDATELOG.md`](docs/UPDATELOG.md)
 - 변경 기록: [`CHANGELOG.md`](CHANGELOG.md)
-- 버전: `0.4.2` (로그인 팝업 제미나이 API key 연결 확인 추가)
+- 버전: `0.4.3` (승인된 Google 계정으로 교사 로그인)
 
 ## 지금 동작하는 것
 
@@ -37,7 +37,7 @@
 
 ### 교사
 
-- 배포 환경은 `/login`의 **제미나이 API key 입력** 버튼으로 들어갑니다. 버튼을 누르면 오버레이 팝업이 열리고, AI Studio 발급 페이지 링크와 키 입력 안내를 보여 줍니다. (로컬은 교사 확인 코드도 사용할 수 있어요.)
+- 배포 환경은 `/login`에서 승인된 Google 계정으로 들어갑니다. Gemini API 키는 로그인한 뒤 **설정 → 내 Gemini API 키**에서 연결합니다. (로컬은 교사 확인 코드를 사용해요.)
 - 학급 대시보드
   - 스캔 완료율 · 회복률 · 평균 신뢰도 · 교사 수정률 · 확인 필요
   - 개념 × 오류 유형 히트맵
@@ -86,7 +86,7 @@
 ### 배포 모드 (0.3.0)
 
 - Firebase Hosting + Functions v2(`asia-northeast3`) + Firestore + Firebase Auth + Storage
-- 교사: Gemini API key(BYOK) 입력 로그인 + 오버레이 안내 팝업
+- 교사: 허용 목록에 있는 Google 계정 로그인
 - 학생: 익명 로그인 + 학급 코드
 - 문제 이미지는 Firebase Storage `problem-media/`에 저장하고, 교사 API만 업로드합니다.
 - 배포 후 `/api/health`의 `imageUpload: true`, `uploadStorage: firebase-storage`를 확인합니다.
@@ -97,7 +97,7 @@
 - 교사 이메일로 학급·문제 62개를 넣는 Firestore 시드 스크립트가 있습니다.
 - 현재 배포: <https://wrong-answer-mri-wbmaker2.web.app> (0.4.2, 2026-12-20)
 - AI: 교사별 BYOK Gemini 3.5 Flash-Lite. 교사가 설정 화면에서 자기 Gemini API 키를 연결하면 그 학급 스캔에 AI가 적용되고, 키가 없으면 규칙 기반으로 동작합니다.
-- 교사 입장: `/login`에서 **제미나이 API key 입력** → 오버레이 팝업에서 키 입력(또는 AI Studio 발급 페이지로 이동)
+- 교사 입장: `/login`에서 **Google 계정으로 로그인** (허용 목록에 있는 계정만). Gemini API 키만으로는 들어갈 수 없습니다.
 - 배포 모드에서는 학급 코드 목록을 공개하지 않습니다. 코드는 선생님이 직접 나눠 줍니다.
 - 배포 확인용 학생·스캔은 정리했습니다. 현재 학생 0명, 스캔 0건에서 파일럿을 시작합니다.
 - 자세한 절차: [`docs/FIREBASE_DEPLOY.md`](docs/FIREBASE_DEPLOY.md)
@@ -157,8 +157,8 @@ AI는 **각 교사가 자기 Gemini 3.5 Flash-Lite API 키를 연결하는 BYOK 
 
 AI를 연결하면 오미의 질문 문장과 최종 진단·처방을 Gemini가 다듬습니다. 연결에 실패하거나 응답이 규칙에 맞지 않거나 키가 거부되면 자동으로 규칙 기반 결과를 사용합니다.
 
-1. `/login`에서 **제미나이 API key 입력** 버튼을 누르면 열리는 오버레이 팝업에서 **AI Studio에서 제미나이 API key 발급받기** 링크로 [Google AI Studio](https://aistudio.google.com/app/apikey)에 이동해 키를 만듭니다.
-2. 같은 팝업에 키를 붙여 넣고 **연결 확인**을 누르면 저장하기 전에 연결 상태를 간단히 확인할 수 있습니다. 확인 후 **이 key로 교사실 들어가기**를 누르면 키 확인·저장 후 교사실에 들어갑니다. 교사 설정의 **내 Gemini API 키**에서도 키를 넣거나 **키 연결하기**를 누를 수 있습니다.
+1. [Google AI Studio](https://aistudio.google.com/app/apikey)에서 Gemini API 키를 만듭니다.
+2. 교사 로그인 후 **설정 → 내 Gemini API 키**에 키를 붙여 넣고 **키 연결하기**를 누릅니다.
 3. 서버가 Google Gemini API에 연결해 모델 사용 가능 여부를 확인한 뒤 암호화해 저장합니다. 화면에는 키 끝자리만 보입니다.
 4. 같은 화면에서 **키 바꾸기**·**연결 해제**를 할 수 있습니다. 연결된 키는 그 교사가 담당한 학급의 학생 스캔에만 쓰입니다.
 
@@ -187,7 +187,7 @@ AI를 연결하면 오미의 질문 문장과 최종 진단·처방을 Gemini가
 ## 설계와 구현 메모
 
 - **로컬 파일럿:** React 19 + TypeScript + Vite + React Router, Vite 미들웨어 API, JSON 저장소. 교사 확인 코드·체험 학생.
-- **배포 구성:** Firebase Hosting + Functions v2(`asia-northeast3`) + Firestore + Storage. 교사 Gemini API key(BYOK) 로그인, 학생 익명 로그인, App Check 경로.
+- **배포 구성:** Firebase Hosting + Functions v2(`asia-northeast3`) + Firestore + Storage. 교사 Google 로그인(허용 목록), 학생 익명 로그인, App Check 경로. Gemini API 키(BYOK)는 AI 기능에만 사용.
 - **이중 모드:** 같은 API가 로컬에서는 토큰·JSON 저장소, 배포에서는 Firebase ID 토큰 확인 후 발급한 세션 토큰·Firestore를 사용합니다. 로컬 체험 흐름은 그대로 유지됩니다.
 - **보안:** Firestore 규칙은 클라이언트 직접 접근을 모두 거부합니다. 답안 키는 Functions Admin SDK만 읽습니다. 이미지도 교사 API만 쓰고, Storage 규칙은 `problem-media/` 읽기만 허용합니다.
 - **AI:** 교사별 BYOK Gemini 3.5 Flash-Lite를 Google Gemini API로 호출하는 서버 래퍼가 있습니다. 키는 교사별로 암호화해 저장하고, 키가 없거나 응답이 검증을 통과하지 못하면 규칙 기반으로 폴백합니다.
@@ -276,7 +276,7 @@ npm test
 - 처방·재검사 피드백, 개인정보 마스킹, 힘들어하는 표현 감지
 - 문제 62개와 답안 키 완결성, 이미지 문제 6개의 안전한 URL·대체 텍스트
 - 과학·국어·사회 교사 라벨 평가 시나리오 30개의 문제·개념 태그 정합성
-- Firebase 인증 브리지: 익명 학생 입장·UID 재사용, Gemini API 키 교사 로그인, 잘못된 키 거부, 앱 토큰
+- Firebase 인증 브리지: 익명 학생 입장·UID 재사용, 허용된 Google 교사 로그인, 허용되지 않은 계정·Gemini 키만으로의 입장 거부, 예전 방식 교사 세션 차단, 앱 토큰
 - 배포 모드 스위치: 교사 코드·체험 학생 403, App Check 필수/통과, 학급 코드 목록 비공개
 - Cloud Run 뒤에서도 동작하는 앱 전용 인증 헤더와 미리 파싱된 JSON 본문 처리
 - 세션 30일 만료, 만료 토큰·30일 지난 스캔/리포트·90일 지난 감사 로그 정리

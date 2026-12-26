@@ -6,7 +6,10 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { onRequest, type HttpsOptions } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { handleMriApi } from './generated/server/api';
-import { configureExternalAuth } from './generated/server/externalAuth';
+import {
+  configureExternalAuth,
+  TeacherAllowlistUnavailableError,
+} from './generated/server/externalAuth';
 import {
   appendAudit,
   configureStorage,
@@ -21,8 +24,8 @@ import { configureUploadStore } from './generated/server/uploads';
 
 /**
  * Deployed API security switches.
- * Teachers sign in with their own Gemini API key (BYOK); students still use
- * anonymous Firebase Auth. The local Vite API keeps demo/classroom-code flows.
+ * Teachers sign in with an allowlisted Google account; students use anonymous
+ * Firebase Auth. A Gemini API key (BYOK) only powers AI features. The local Vite API keeps demo/classroom-code flows.
  */
 process.env.MRI_ALLOW_CODE_LOGIN = '0';
 process.env.MRI_ALLOW_DEMO = '0';
@@ -34,9 +37,52 @@ process.env.MRI_ENFORCE_APP_CHECK = process.env.MRI_ENFORCE_APP_CHECK ?? '0';
 initializeApp();
 
 const firestore = getFirestore();
+const ALLOWLIST_TTL_MS = 5 * 60 * 1000;
+
+let allowlistCache: { emails: Set<string>; loadedAt: number } | null = null;
+
+/** Reads system/teacherAllowlist. A read failure is never treated as "allowed". */
+async function allowedTeacherEmails(): Promise<Set<string>> {
+  if (allowlistCache && Date.now() - allowlistCache.loadedAt < ALLOWLIST_TTL_MS) {
+    return allowlistCache.emails;
+  }
+  let snapshot;
+  try {
+    snapshot = await firestore.doc('system/teacherAllowlist').get();
+  } catch {
+    throw new TeacherAllowlistUnavailableError('ALLOWLIST_READ_FAILED');
+  }
+  const candidates: unknown[] = (process.env.MRI_TEACHER_EMAILS ?? '').split(',');
+  const rawEntries: unknown = snapshot.get('entries');
+  if (Array.isArray(rawEntries)) {
+    for (const item of rawEntries) candidates.push((item as { email?: unknown } | null)?.email);
+  }
+  const rawEmails: unknown = snapshot.get('emails');
+  if (Array.isArray(rawEmails)) candidates.push(...rawEmails);
+
+  const emails = new Set<string>();
+  for (const item of candidates) {
+    if (typeof item === 'string' && item.trim()) emails.add(item.trim().toLowerCase());
+  }
+  allowlistCache = { emails, loadedAt: Date.now() };
+  return emails;
+}
 
 async function verifyStudent(idToken: string) {
   const decoded = await getAuth().verifyIdToken(idToken);
+  return {
+    uid: decoded.uid,
+    email: decoded.email,
+    name: typeof decoded.name === 'string' ? decoded.name : undefined,
+  };
+}
+
+async function verifyTeacher(idToken: string) {
+  const decoded = await getAuth().verifyIdToken(idToken);
+  if (decoded.firebase.sign_in_provider !== 'google.com') throw new Error('GOOGLE_REQUIRED');
+  if (!decoded.email || !decoded.email_verified) throw new Error('EMAIL_NOT_VERIFIED');
+  const allowed = await allowedTeacherEmails();
+  if (!allowed.has(decoded.email.toLowerCase())) throw new Error('TEACHER_NOT_ALLOWED');
   return {
     uid: decoded.uid,
     email: decoded.email,
@@ -65,6 +111,7 @@ async function verifyAppCheck(token: string): Promise<void> {
 
 configureExternalAuth({
   verifyStudent,
+  verifyTeacher,
   verifyAppCheck,
 });
 

@@ -1,5 +1,14 @@
 # 변경 기록
 
+## 0.4.3 — 2026-12-26
+
+- **보안:** 유효한 Gemini API 키만 있으면 누구나 대표 교사로 로그인되고 저장된 교사 키가 바뀌던 문제를 고쳤습니다.
+- 교사 로그인을 허용 목록(`system/teacherAllowlist`)에 있는 Google 계정으로 되돌렸습니다. `POST /api/teacher/gemini-login`과 `POST /api/teacher/gemini-key/verify`는 제거했습니다.
+- 배포 환경에서는 Google 확인 없이 발급된 예전 교사 세션을 모두 거부합니다.
+- 만료된 세션으로 스캔 상세(`GET /api/sessions/:id`)를 볼 수 있던 문제도 함께 고쳤습니다.
+- Gemini API 키는 로그인한 교사의 설정 화면에서만 연결하며, AI 기능에만 사용합니다.
+- 버전을 0.4.3으로 올렸습니다.
+
 ## 0.4.2 — 2026-12-20
 
 - 0.4.2를 Firebase Hosting·Functions에 배포했습니다: <https://wrong-answer-mri-wbmaker2.web.app>

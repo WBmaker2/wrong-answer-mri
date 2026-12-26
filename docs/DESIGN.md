@@ -92,7 +92,7 @@
 
 ### 2.2 교사
 
-1. Gemini API 키를 입력해 교사실에 들어간다. (BYOK)
+1. 승인된 Google 계정으로 교사실에 들어간다. (Gemini API 키는 설정에서 연결)
 2. 학급을 만들고 학생을 초대한다.
 3. 문제 은행에서 문제를 배정하거나, 직접 문제를 만든다.
 4. 학생 스캔 결과를 검토하고 원인 라벨을 수정한다.
@@ -647,7 +647,7 @@ JSON만 출력: {diagnosis}
 
 ```
 /                       랜딩 (교사 우선)
-/login                  교사 Gemini API 키 입력(BYOK)
+/login                  교사 Google 로그인(허용 목록)
 /join                   학생 학급 코드 입장
 /student                학생 홈
 /student/problems       문제 선택
@@ -900,7 +900,7 @@ interface DiagnosticTurn {
 **권한 규칙**
 
 - 모든 callable은 `request.auth`를 확인한다.
-- 교사: Gemini API 키 확인 + 학급 소유.
+- 교사: Google 계정 허용 목록 확인 + 학급 소유.
 - 학생: `users/{uid}.role === 'student'` + 세션의 `classroomId` 일치 + 세션 소유자.
 - 클라이언트가 보낸 `classroomId`, `problemId`, `sessionId`를 신뢰하지 않고 Firestore에서 다시 확인한다.
 - `teacherOverride`는 교사만, 자기 학급 세션만.
@@ -1490,7 +1490,7 @@ async function callGemini(options: {
 
 - Firebase 프로젝트(dev/prod), Auth, Firestore, Hosting, Functions
 - 교사가 연결한 AI 키를 서버에만 암호화해 보관하는 BYOK 구조
-- App Check, 익명 학생 인증, 교사 Gemini API 키 로그인
+- App Check, 익명 학생 인증, 교사 Google 로그인
 - 디자인 토큰, 기본 레이아웃, 역할 라우트
 - 목 AI
 
@@ -1656,7 +1656,7 @@ wrong-answer-mri/
 | 대상 | 3~6학년 수학 우선 |
 | 앱 범위 | 독립 앱 |
 | 학생 로그인 | 익명 인증 + 학급 코드 |
-| 교사 로그인 | Gemini API 키(BYOK) 입력 |
+| 교사 로그인 | Google 계정 + 교사 허용 목록 |
 | AI 모델 | Gemini 3.5 Flash-Lite (교사별 BYOK) |
 | 답안 키 | 교사 제공 필수 |
 | 입력 | 텍스트 답 + 풀이 설명 |

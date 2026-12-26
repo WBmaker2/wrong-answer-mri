@@ -38,88 +38,8 @@
   margin-top: 26px;
 }
 
-.gemini-login {
-  margin-top: 26px;
-}
-
-.firebase-login .form-error,
-.gemini-login .form-error {
+.firebase-login .form-error {
   margin-top: 12px;
-}
-
-.login-form--compact {
-  margin-top: 0;
-}
-
-.gemini-key-dialog {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.gemini-key-dialog__guide {
-  display: grid;
-  gap: 8px;
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--paper);
-}
-
-.gemini-key-dialog__guide strong {
-  font-size: 0.85rem;
-}
-
-.gemini-key-dialog__guide p {
-  margin: 0;
-  color: var(--ink-soft);
-  font-size: 0.76rem;
-  line-height: 1.6;
-}
-
-.gemini-key-dialog__guide a {
-  justify-content: center;
-  text-decoration: none;
-}
-
-.gemini-key-dialog__form {
-  display: grid;
-  gap: 10px;
-}
-
-.gemini-key-dialog__form .form-error {
-  margin-top: 0;
-}
-
-.gemini-key-dialog__verify {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.gemini-key-dialog__verify-hint {
-  color: var(--ink-faint);
-  font-size: 0.64rem;
-  line-height: 1.5;
-}
-
-.gemini-key-verify-result {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 10px 12px;
-  border: 1px solid rgba(61, 127, 101, 0.35);
-  border-radius: 10px;
-  background: rgba(61, 127, 101, 0.08);
-  color: var(--mint-deep, #3d7f65);
-  font-size: 0.72rem;
-  line-height: 1.5;
-}
-
-.gemini-key-verify-result svg {
-  margin-top: 2px;
-  flex-shrink: 0;
 }
 
 .firebase-login__note {
